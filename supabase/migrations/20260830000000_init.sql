@@ -1,4 +1,4 @@
--- Supabase Migration: Database Schema for Nerayathiri Sree Bhagavathi Temple
+-- Supabase Migration: Database Schema for Nerathiri Sree Bhagavathi Temple
 -- Location: supabase/migrations/20260830000000_init.sql
 
 create extension if not exists pgcrypto;

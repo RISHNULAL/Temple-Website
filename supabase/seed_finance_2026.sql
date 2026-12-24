@@ -1,5 +1,5 @@
 -- Idempotent Seed Script for public.finance_records (November 2026 & December 2026)
--- Project: Nerayathiri Sree Bagavathi Temple
+-- Project: Nerathiri Sree Bhagavathi Temple
 -- Safe to re-run in Supabase SQL Editor (uses WHERE NOT EXISTS to prevent duplicates).
 --
 -- Schema:

@@ -1,11 +1,11 @@
-# 🛕 Nerayathiri Sree Bhagavathi Temple
+# 🛕 Nerathiri Sree Bhagavathi Temple
 
 <p align="center">
-  <img src="public/asset/nbk_logo_notext.png" alt="Nerayathiri Sree Bhagavathi Temple Logo" width="150"/>
+  <img src="public/asset/nbk_logo.png" alt="Nerathiri Sree Bhagavathi Temple Logo" width="150"/>
 </p>
 
 <p align="center">
-  <strong>A digital presence for Nerayathiri Sree Bhagavathi Temple, Kodikuthiparamba</strong>
+  <strong>A digital presence for Nerathiri Sree Bhagavathi Temple, Kodikuthiparamba</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ## 🌺 About the Project
 
-**Nerayathiri Sree Bhagavathi Temple** is a temple website created to provide devotees with a simple, elegant and accessible digital platform for temple information and services.
+**Nerathiri Sree Bhagavathi Temple** is a temple website created to provide devotees with a simple, elegant and accessible digital platform for temple information and services.
 
 The website brings together important temple information such as:
 
@@ -61,7 +61,7 @@ A welcoming home page featuring:
 
 ### 📖 Temple History
 
-Provides information about the history and traditions of Nerayathiri Sree Bhagavathi Temple.
+Provides information about the history and traditions of Nerathiri Sree Bhagavathi Temple.
 
 The content supports both:
 

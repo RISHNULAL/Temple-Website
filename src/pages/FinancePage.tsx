@@ -349,11 +349,11 @@ const FinanceTopBar: React.FC<{ onSignOut?: () => void; showSignOut?: boolean }>
     `}</style>
     <div className="fin-topbar">
       <div className="fin-topbar-brand">
-        <img src="/temple-logo.png" alt="Nerayathiri Sree Bagavathi Temple logo" />
+        <img src="/asset/nbk_logo.png" alt="Nerathiri Sree Bhagavathi Temple Logo" />
         <div className="fin-topbar-titles">
           <strong>
-            <span className="fin-brand-short">Nerayathiri Temple</span>
-            <span className="fin-brand-full">Nerayathiri Sree Bagavathi Temple</span>
+            <span className="fin-brand-short">Nerathiri Temple</span>
+            <span className="fin-brand-full">Nerathiri Sree Bhagavathi Temple</span>
           </strong>
           <span>Finance · വരവ് / ചെലവ്</span>
         </div>
@@ -903,7 +903,7 @@ export function FinancePage() {
 
   const downloadCsvReport = () => {
     const lines: string[] = [];
-    lines.push([escapeCsvCell('Nerayathiri Sree Bagavathi Temple — Finance Report')].join(','));
+    lines.push([escapeCsvCell('Nerathiri Sree Bhagavathi Temple — Finance Report')].join(','));
     lines.push([escapeCsvCell(reportPeriodSubtitle)].join(','));
     lines.push('');
 
@@ -955,10 +955,10 @@ export function FinancePage() {
     a.href = url;
     a.download =
       reportType === 'weekly'
-        ? `nerayathiri-finance-weekly-${reportBounds.start}-to-${reportBounds.end}.csv`
+        ? `nerathiri-finance-weekly-${reportBounds.start}-to-${reportBounds.end}.csv`
         : reportType === 'annual'
-        ? `nerayathiri-finance-annual-${reportYear}.csv`
-        : `nerayathiri-finance-monthly-${reportYear}-${String(reportMonth).padStart(2, '0')}.csv`;
+        ? `nerathiri-finance-annual-${reportYear}.csv`
+        : `nerathiri-finance-monthly-${reportYear}-${String(reportMonth).padStart(2, '0')}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1021,11 +1021,13 @@ export function FinancePage() {
         ? `Cash ${escapeHtml(money(reportCashTotal))} · GPay ${escapeHtml(money(reportGpayTotal))}`
         : '';
 
+    const logoAbsUrl = `${window.location.origin}/asset/nbk_logo.png`;
+
     const html = `<!doctype html>
 <html lang="ml">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(reportPeriodSubtitle)} — Nerayathiri Sree Bagavathi Temple</title>
+  <title>${escapeHtml(reportPeriodSubtitle)} — Nerathiri Sree Bhagavathi Temple</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -1246,7 +1248,10 @@ export function FinancePage() {
     </div>
 
     <div class="report-header">
-      <h1>Nerayathiri Sree Bagavathi Temple</h1>
+      <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:2px;">
+        <img src="${escapeHtml(logoAbsUrl)}" alt="Nerathiri Sree Bhagavathi Temple Logo" style="width:36px;height:36px;object-fit:contain;flex-shrink:0;" />
+        <h1>Nerathiri Sree Bhagavathi Temple</h1>
+      </div>
       <div class="subtitle">${escapeHtml(reportPeriodSubtitle)}</div>
       <div class="meta">Kodikuthiparamba, Kozhikode &nbsp;|&nbsp; Generated on: ${escapeHtml(generatedOn)}${cashGpayNote ? ` &nbsp;|&nbsp; ${cashGpayNote}` : ''}</div>
     </div>

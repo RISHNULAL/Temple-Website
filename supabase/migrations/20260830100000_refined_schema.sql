@@ -1,4 +1,4 @@
--- Refined Schema Migration: Relational Redesign for Nerayathiri Sree Bhagavathi Temple
+-- Refined Schema Migration: Relational Redesign for Nerathiri Sree Bhagavathi Temple
 -- Location: supabase/migrations/20260830100000_refined_schema.sql
 
 -- Drop legacy tables from previous setup

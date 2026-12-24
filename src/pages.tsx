@@ -64,7 +64,7 @@ const TEMPLE_MAP_URL = "https://maps.app.goo.gl/SPbUJhadRTi69w4X7";
 const Page = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <>
     <section className="page-hero">
-      <p className="eyebrow">Nerayathiri Sree Bagavathi Temple</p>
+      <p className="eyebrow">Nerathiri Sree Bhagavathi Temple</p>
       <h1>{title}</h1>
     </section>
     <section className="page cream">{children}</section>
@@ -107,7 +107,7 @@ export function InfoPage({
       {reach ? (
         <div className="reach-page-container">
           <p className="reach-page-subheading">
-            Plan your journey to Nerayathiri Sree Bhagavathi Kshethram, Kodikuthiparamba.
+            Plan your journey to Nerathiri Sree Bhagavathi Kshethram, Kodikuthiparamba.
           </p>
 
           <div className="reach-location-highlight">
@@ -115,7 +115,7 @@ export function InfoPage({
               <MapPin size={24} aria-hidden="true" />
             </div>
             <div className="location-details">
-              <h3>Nerayathiri Sree Bhagavathi Kshethram</h3>
+              <h3>Nerathiri Sree Bhagavathi Kshethram</h3>
               <p>Kodikuthiparamba, Kozhikode, Kerala, India</p>
             </div>
             <a 
@@ -189,7 +189,7 @@ export function InfoPage({
                 <h3>BY ROAD / CAR</h3>
               </div>
               <p className="travel-description">
-                The temple can be reached by road using Google Maps navigation. Enter Nerayathiri Sree Bhagavathi Kshethram, Kodikuthiparamba as the destination for the latest route.
+                The temple can be reached by road using Google Maps navigation. Enter Nerathiri Sree Bhagavathi Kshethram, Kodikuthiparamba as the destination for the latest route.
               </p>
               <a 
                 className="btn-travel-maps highlight-action" 
@@ -1840,7 +1840,7 @@ export function Dashboard() {
                   <article className="info-card" style={{ marginTop: '20px' }}>
                     <h3>Secure Admin Dashboard</h3>
                     <p>
-                      Welcome to the Nerayathiri Sree Bhagavathi Temple administration panel. Here you can manage bookings,
+                      Welcome to the Nerathiri Sree Bhagavathi Temple administration panel. Here you can manage bookings,
                       offerings, gallery media, and calendar programs. All database records are secured with
                       Row Level Security (RLS).
                     </p>

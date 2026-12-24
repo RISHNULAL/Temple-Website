@@ -1,5 +1,5 @@
 -- Strict Email-Based RLS Policies for public.finance_records
--- Project: Nerayathiri Sree Bagavathi Temple
+-- Project: Nerathiri Sree Bhagavathi Temple
 -- Safe & idempotent: run in Supabase SQL Editor.
 
 create or replace function public.is_finance_authorized()

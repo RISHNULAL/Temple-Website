@@ -1,5 +1,5 @@
 -- Consolidated & Idempotent Supabase Setup and Seed Script
--- Project: Nerayathiri Sree Bhagavathi Temple
+-- Project: Nerathiri Sree Bhagavathi Temple
 -- Safe to run on a fresh Supabase database OR an existing UUID-based database
 -- (after 20260830100000_refined_schema.sql).
 --
