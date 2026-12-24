@@ -406,9 +406,11 @@ function Home(){
 }
 
 function Layout(){
+  const loc = useLocation();
+  const isFinance = loc.pathname === '/finance' || loc.pathname.startsWith('/finance/');
   return (
     <>
-      <Header/>
+      {!isFinance && <Header/>}
       <main>
         <Routes>
           <Route path="/" element={<Home/>}/>
@@ -429,7 +431,7 @@ function Layout(){
           <Route path="*" element={<Navigate to="/" replace/>}/>
         </Routes>
       </main>
-      <Footer/>
+      {!isFinance && <Footer/>}
     </>
   );
 }

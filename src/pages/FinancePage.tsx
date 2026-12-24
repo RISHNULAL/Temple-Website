@@ -1,17 +1,34 @@
-import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Lock, LogOut, Plus, Printer, Trash2 } from 'lucide-react';
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Download,
+  FileText,
+  Home,
+  Lock,
+  LogOut,
+  Pencil,
+  PieChart,
+  Plus,
+  Printer,
+  Trash2,
+  X
+} from 'lucide-react';
 import { money } from '../data';
 import { supabase } from '../lib/supabase';
 import {
   createIncomeEntry,
   deleteIncomeEntry,
   fetchIncomeEntries,
+  updateIncomeEntry,
   type IncomeEntryDb
 } from '../services/income';
 import {
   createExpenseEntry,
   deleteExpenseEntry,
   fetchExpenseEntries,
+  updateExpenseEntry,
   type ExpenseEntryDb
 } from '../services/expenses';
 
@@ -22,10 +39,10 @@ const AUTH_TIMEOUT_MS = 10000;
 
 const INCOME_CATEGORIES: { value: string; label: string; labelMl: string }[] = [
   { value: 'pooja', label: 'Pooja Income', labelMl: 'പൂജ വരവ്' },
-  { value: 'vazhipadu', label: 'Vazhipadu Collection', labelMl: 'വഴിപാട്' },
+  { value: 'vazhipadu', label: 'Vazhipadu', labelMl: 'വഴിപാട്' },
   { value: 'donation', label: 'General Donation', labelMl: 'സംഭാവന' },
-  { value: 'festival', label: 'Festival / Ulsavam', labelMl: 'ഉത്സവ സംഭാവന' },
-  { value: 'annadanam', label: 'Annadanam Donation', labelMl: 'അന്നദാനം' },
+  { value: 'festival', label: 'Festival', labelMl: 'ഉത്സവ സംഭാവന' },
+  { value: 'annadanam', label: 'Annadanam', labelMl: 'അന്നദാനം' },
   { value: 'other', label: 'Other Income', labelMl: 'മറ്റ് വരവ്' }
 ];
 
@@ -35,10 +52,13 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'materials', label: 'Pooja Materials', labelMl: 'പൂജാ സാധനങ്ങൾ' },
   { value: 'electricity', label: 'Electricity', labelMl: 'വൈദ്യുതി' },
   { value: 'cleaning', label: 'Cleaning', labelMl: 'ശുചീകരണം' },
-  { value: 'festival', label: 'Festival / Decoration', labelMl: 'ഉത്സവ ചെലവ്' },
+  { value: 'festival', label: 'Festival Expense', labelMl: 'ഉത്സവ ചെലവ്' },
   { value: 'maintenance', label: 'Maintenance', labelMl: 'അറ്റകുറ്റപ്പണി' },
   { value: 'other', label: 'Other Expenses', labelMl: 'മറ്റ് ചെലവ്' }
 ];
+
+type PaymentMode = 'Cash' | 'GPay' | 'Other';
+type ReportType = 'weekly' | 'monthly' | 'annual';
 
 function isEmailAuthorized(email?: string | null): boolean {
   if (!email) return false;
@@ -63,14 +83,69 @@ function formatDateDisplay(dateStr: string): string {
   return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
 }
 
+function getIncomeCategoryShort(value: string): string {
+  return INCOME_CATEGORIES.find(c => c.value === value)?.label ?? value.toUpperCase();
+}
+
 function getIncomeCategoryLabel(value: string): string {
   const match = INCOME_CATEGORIES.find(c => c.value === value);
   return match ? `${match.label} (${match.labelMl})` : value.toUpperCase();
 }
 
+function getExpenseCategoryShort(value: string): string {
+  return EXPENSE_CATEGORIES.find(c => c.value === value)?.label ?? value.toUpperCase();
+}
+
 function getExpenseCategoryLabel(value: string): string {
   const match = EXPENSE_CATEGORIES.find(c => c.value === value);
   return match ? `${match.label} (${match.labelMl})` : value.toUpperCase();
+}
+
+function parsePaymentModeFromNotes(rawNotes: string | null): { mode: PaymentMode; cleanNotes: string } {
+  const notes = (rawNotes || '').trim();
+  if (!notes) return { mode: 'Cash', cleanNotes: '' };
+
+  let mode: PaymentMode = 'Other';
+  if (/\bgpay\b/i.test(notes)) mode = 'GPay';
+  else if (/\bcash\b/i.test(notes)) mode = 'Cash';
+
+  // Remove leading "Payment Mode: Cash (നേരിട്ട്) · " or "Payment Mode: GPay · " prefix when editing
+  const cleaned = notes
+    .replace(/^Payment\s*Mode\s*:\s*(Cash\s*\([^)]*\)|Cash|GPay|Other)\s*(?:[·\-–|]\s*)?/i, '')
+    .trim();
+
+  return { mode, cleanNotes: cleaned };
+}
+
+function buildIncomeNotes(mode: PaymentMode, userNotes: string): string {
+  const modeLabel =
+    mode === 'Cash'
+      ? 'Payment Mode: Cash (നേരിട്ട്)'
+      : mode === 'GPay'
+      ? 'Payment Mode: GPay'
+      : 'Payment Mode: Other';
+  const trimmed = userNotes.trim();
+  return trimmed ? `${modeLabel} · ${trimmed}` : modeLabel;
+}
+
+function getCompactPaymentMode(rawNotes: string | null): string {
+  const notes = rawNotes || '';
+  if (/\bgpay\b/i.test(notes)) return 'GPay';
+  if (/\bcash\b/i.test(notes)) return 'Cash';
+  if (/\bother\b/i.test(notes)) return 'Other';
+  return '—';
+}
+
+function getCompactNotes(rawNotes: string | null): string {
+  const notes = (rawNotes || '').trim();
+  if (!notes) return '—';
+  // Strip verbose "Payment Mode: ..." prefix and month suffixes for crisp A4 rows
+  const cleaned = notes
+    .replace(/^Payment\s*Mode\s*:\s*(Cash\s*\([^)]*\)|Cash|GPay|Other)\s*(?:[·\-–|]\s*)?/i, '')
+    .replace(/^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\s*(?:[·\-–|]\s*)?/i, '')
+    .replace(/(?:[·\-–|]\s*)?(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}$/i, '')
+    .trim();
+  return cleaned || '—';
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
@@ -90,7 +165,6 @@ function escapeHtml(value: string | null | undefined): string {
 function getWeekBounds(anchorIso: string): { start: string; end: string } {
   const { year, month, day } = parseIsoParts(anchorIso);
   const dt = new Date(year, month - 1, day);
-  // Monday–Sunday week
   const weekday = dt.getDay();
   const diffToMon = weekday === 0 ? -6 : 1 - weekday;
   const mon = new Date(year, month - 1, day + diffToMon);
@@ -126,16 +200,202 @@ function formatSupabaseError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-const FinanceHeader: React.FC<{ title: string; subtitle?: string }> = ({ title, subtitle }) => (
-  <section className="page-hero">
-    <p className="eyebrow">Nerayathiri Sree Bagavathi Temple · Varavu / Chelavu</p>
-    <h1>{title}</h1>
+const FinanceTopBar: React.FC<{ onSignOut?: () => void; showSignOut?: boolean }> = ({ onSignOut, showSignOut }) => (
+  <>
+    <style>{`
+      .fin-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        flex-shrink: 0;
+        background: rgba(38, 6, 6, 0.98);
+        color: #fff8e7;
+        border-bottom: 1px solid #c89b3c55;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        height: 48px;
+      }
+      .fin-topbar-brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .fin-topbar-brand img {
+        width: 30px;
+        height: 30px;
+        object-fit: contain;
+        flex: 0 0 auto;
+      }
+      .fin-topbar-titles {
+        display: grid;
+        line-height: 1.15;
+        min-width: 0;
+      }
+      .fin-topbar-titles strong {
+        font-family: Cinzel, serif;
+        font-size: 11.5px;
+        color: #e5c76b;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .fin-topbar-titles span {
+        font-size: 9.5px;
+        color: rgba(255, 248, 231, 0.74);
+        white-space: nowrap;
+      }
+      .fin-topbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+      .fin-topbar-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 32px;
+        width: 32px;
+        padding: 0;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid #c89b3c77;
+        background: rgba(200, 155, 60, 0.12);
+        color: #fff8e7;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .fin-topbar-btn:hover {
+        background: rgba(200, 155, 60, 0.25);
+      }
+      .fin-topbar-btn.home {
+        width: auto;
+        height: 30px;
+        padding: 4px 10px;
+        background: var(--gold);
+        color: #260606;
+        border-color: var(--gold);
+      }
+      .fin-topbar-btn-label {
+        display: none;
+      }
+      .fin-brand-full {
+        display: none;
+      }
+      .fin-hero-desktop {
+        display: none;
+      }
+      .fin-hero-mobile-strip {
+        background: #3a0d0d;
+        color: rgba(255, 248, 231, 0.85);
+        font-size: 11px;
+        padding: 5px 12px;
+        border-bottom: 1px solid #c89b3c44;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      @media (min-width: 768px) {
+        .fin-topbar {
+          height: 56px;
+          padding: 0 clamp(20px, 4vw, 48px);
+        }
+        .fin-topbar-brand img {
+          width: 36px;
+          height: 36px;
+        }
+        .fin-topbar-btn {
+          width: auto;
+          height: 34px;
+          padding: 6px 12px;
+        }
+        .fin-topbar-btn.home {
+          height: 34px;
+          padding: 6px 12px;
+        }
+        .fin-topbar-btn-label {
+          display: inline;
+        }
+        .fin-brand-short {
+          display: none;
+        }
+        .fin-brand-full {
+          display: inline;
+        }
+        .fin-topbar-titles strong {
+          font-size: 14px;
+        }
+        .fin-topbar-titles span {
+          font-size: 10.5px;
+        }
+        .fin-hero-mobile-strip {
+          display: none;
+        }
+        .fin-hero-desktop {
+          display: block;
+        }
+      }
+    `}</style>
+    <div className="fin-topbar">
+      <div className="fin-topbar-brand">
+        <img src="/temple-logo.png" alt="Nerayathiri Sree Bagavathi Temple logo" />
+        <div className="fin-topbar-titles">
+          <strong>
+            <span className="fin-brand-short">Nerayathiri Temple</span>
+            <span className="fin-brand-full">Nerayathiri Sree Bagavathi Temple</span>
+          </strong>
+          <span>Finance · വരവ് / ചെലവ്</span>
+        </div>
+      </div>
+      <div className="fin-topbar-actions">
+        <Link to="/" className="fin-topbar-btn home" aria-label="Go to Home">
+          <Home size={15} />
+          <span>Home</span>
+        </Link>
+        {showSignOut && onSignOut && (
+          <button type="button" className="fin-topbar-btn" onClick={onSignOut} aria-label="Sign Out">
+            <LogOut size={15} />
+            <span className="fin-topbar-btn-label">Sign Out</span>
+          </button>
+        )}
+      </div>
+    </div>
+  </>
+);
+
+const FinanceHeader: React.FC<{ title: string; subtitle?: string; onSignOut?: () => void; showSignOut?: boolean }> = ({
+  title,
+  subtitle,
+  onSignOut,
+  showSignOut
+}) => (
+  <>
+    <FinanceTopBar onSignOut={onSignOut} showSignOut={showSignOut} />
     {subtitle && (
-      <p style={{ margin: '10px auto 0', maxWidth: '640px', color: 'rgba(255,248,231,0.85)', fontSize: '14px' }}>
-        {subtitle}
-      </p>
+      <div className="fin-hero-mobile-strip">
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</span>
+      </div>
     )}
-  </section>
+    <section className="page-hero fin-hero-desktop" style={{ padding: '30px clamp(20px, 4vw, 48px)' }}>
+      <h1 style={{ margin: 0, fontSize: '30px' }}>{title}</h1>
+      {subtitle && (
+        <p style={{ margin: '6px auto 0', maxWidth: '640px', color: 'rgba(255,248,231,0.85)', fontSize: '13px' }}>
+          {subtitle}
+        </p>
+      )}
+    </section>
+  </>
 );
 
 export function FinancePage() {
@@ -157,6 +417,7 @@ export function FinancePage() {
   const [expenseEntries, setExpenseEntries] = useState<ExpenseEntryDb[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState('');
+  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Selected month/year for Monthly Balance card
   const now = new Date();
@@ -167,16 +428,22 @@ export function FinancePage() {
   const [incomeSearch, setIncomeSearch] = useState('');
   const [expenseSearch, setExpenseSearch] = useState('');
 
-  // Varavu (Income) form state
+  // Refs for smooth scroll on Edit
+  const incomeFormRef = useRef<HTMLFormElement | null>(null);
+  const expenseFormRef = useRef<HTMLFormElement | null>(null);
+
+  // Varavu (Income) form & edit state
+  const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
   const [incTitle, setIncTitle] = useState('');
   const [incCategory, setIncCategory] = useState('pooja');
-  const [incPaymentMode, setIncPaymentMode] = useState<'Cash' | 'GPay' | 'Other'>('Cash');
+  const [incPaymentMode, setIncPaymentMode] = useState<PaymentMode>('Cash');
   const [incAmount, setIncAmount] = useState('');
   const [incDate, setIncDate] = useState(getTodayIso());
   const [incNotes, setIncNotes] = useState('');
   const [savingIncome, setSavingIncome] = useState(false);
 
-  // Chelavu (Expense) form state
+  // Chelavu (Expense) form & edit state
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState('materials');
   const [expAmount, setExpAmount] = useState('');
@@ -185,10 +452,19 @@ export function FinancePage() {
   const [savingExpense, setSavingExpense] = useState(false);
 
   // Report state
-  const [reportType, setReportType] = useState<'weekly' | 'monthly'>('monthly');
+  const [reportType, setReportType] = useState<ReportType>('monthly');
   const [reportWeekAnchor, setReportWeekAnchor] = useState(getTodayIso());
   const [reportMonth, setReportMonth] = useState<number>(now.getMonth() + 1);
   const [reportYear, setReportYear] = useState<number>(now.getFullYear());
+
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setStatusMessage({ type, text });
+    if (type === 'success') {
+      setTimeout(() => {
+        setStatusMessage(prev => (prev?.text === text ? null : prev));
+      }, 4500);
+    }
+  };
 
   // Safe session check with timeout + try/catch/finally
   useEffect(() => {
@@ -286,6 +562,53 @@ export function FinancePage() {
     }
   }, [userEmail, loadFinanceData]);
 
+  const resetIncomeForm = () => {
+    setEditingIncomeId(null);
+    setIncTitle('');
+    setIncCategory('pooja');
+    setIncPaymentMode('Cash');
+    setIncAmount('');
+    setIncDate(getTodayIso());
+    setIncNotes('');
+  };
+
+  const resetExpenseForm = () => {
+    setEditingExpenseId(null);
+    setExpTitle('');
+    setExpCategory('materials');
+    setExpAmount('');
+    setExpDate(getTodayIso());
+    setExpNotes('');
+  };
+
+  const handleStartEditIncome = (entry: IncomeEntryDb) => {
+    const { mode, cleanNotes } = parsePaymentModeFromNotes(entry.notes);
+    setEditingIncomeId(entry.id);
+    setIncTitle(entry.title);
+    setIncCategory(entry.category);
+    setIncPaymentMode(mode);
+    setIncAmount(String(entry.amount));
+    setIncDate(entry.entry_date.split('T')[0]);
+    setIncNotes(cleanNotes);
+    setStatusMessage(null);
+    setTimeout(() => {
+      incomeFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
+  const handleStartEditExpense = (entry: ExpenseEntryDb) => {
+    setEditingExpenseId(entry.id);
+    setExpTitle(entry.title);
+    setExpCategory(entry.category);
+    setExpAmount(String(entry.amount));
+    setExpDate(entry.entry_date.split('T')[0]);
+    setExpNotes(entry.notes || '');
+    setStatusMessage(null);
+    setTimeout(() => {
+      expenseFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     if (signingIn) return;
@@ -344,67 +667,77 @@ export function FinancePage() {
     }
   };
 
-  const handleAddIncome = async (e: FormEvent) => {
+  const handleSubmitIncome = async (e: FormEvent) => {
     e.preventDefault();
     const amt = Number(incAmount);
     if (!incTitle.trim() || !Number.isFinite(amt) || amt <= 0) {
-      alert('Please enter a valid individual name and amount.');
+      showToast('error', 'Please enter a valid individual name and amount.');
       return;
     }
 
     setSavingIncome(true);
     try {
-      const modeLabel =
-        incPaymentMode === 'Cash'
-          ? 'Payment Mode: Cash (നേരിട്ട്)'
-          : incPaymentMode === 'GPay'
-          ? 'Payment Mode: GPay'
-          : 'Payment Mode: Other';
-      const combinedNotes = incNotes.trim() ? `${modeLabel} · ${incNotes.trim()}` : modeLabel;
-
-      await createIncomeEntry({
+      const payload = {
         title: incTitle.trim(),
         category: incCategory,
         amount: amt,
         entry_date: incDate,
-        notes: combinedNotes
-      });
+        notes: buildIncomeNotes(incPaymentMode, incNotes)
+      };
 
-      setIncTitle('');
-      setIncAmount('');
-      setIncNotes('');
+      if (editingIncomeId) {
+        await updateIncomeEntry(editingIncomeId, payload);
+        resetIncomeForm();
+        showToast('success', 'വരവ് (Varavu) entry updated successfully.');
+      } else {
+        await createIncomeEntry(payload);
+        setIncTitle('');
+        setIncAmount('');
+        setIncNotes('');
+        showToast('success', 'വരവ് (Varavu) entry added successfully.');
+      }
+
       await loadFinanceData();
     } catch (err) {
-      alert(formatSupabaseError(err, 'Failed to save വരവ് (Varavu) entry.'));
+      showToast('error', formatSupabaseError(err, 'Failed to save വരവ് (Varavu) entry.'));
     } finally {
       setSavingIncome(false);
     }
   };
 
-  const handleAddExpense = async (e: FormEvent) => {
+  const handleSubmitExpense = async (e: FormEvent) => {
     e.preventDefault();
     const amt = Number(expAmount);
     if (!expTitle.trim() || !Number.isFinite(amt) || amt <= 0) {
-      alert('Please enter a valid payee/item name and amount.');
+      showToast('error', 'Please enter a valid payee/item name and amount.');
       return;
     }
 
     setSavingExpense(true);
     try {
-      await createExpenseEntry({
+      const payload = {
         title: expTitle.trim(),
         category: expCategory,
         amount: amt,
         entry_date: expDate,
         notes: expNotes.trim() || null
-      });
+      };
 
-      setExpTitle('');
-      setExpAmount('');
-      setExpNotes('');
+      if (editingExpenseId) {
+        await updateExpenseEntry(editingExpenseId, payload);
+        resetExpenseForm();
+        showToast('success', 'ചെലവ് (Chelavu) entry updated successfully.');
+      } else {
+        await createExpenseEntry(payload);
+        setExpTitle('');
+        setExpAmount('');
+        setExpNotes('');
+        showToast('success', 'ചെലവ് (Chelavu) entry added successfully.');
+      }
+
       await loadFinanceData();
     } catch (err) {
-      alert(formatSupabaseError(err, 'Failed to save ചെലവ് (Chelavu) entry.'));
+      showToast('error', formatSupabaseError(err, 'Failed to save ചെലവ് (Chelavu) entry.'));
     } finally {
       setSavingExpense(false);
     }
@@ -414,9 +747,11 @@ export function FinancePage() {
     if (!confirm(`Delete വരവ് (Varavu) entry for "${entry.title}" (${money(entry.amount)})?`)) return;
     try {
       await deleteIncomeEntry(entry.id);
+      if (editingIncomeId === entry.id) resetIncomeForm();
+      showToast('success', 'വരവ് (Varavu) entry deleted.');
       await loadFinanceData();
     } catch (err) {
-      alert(formatSupabaseError(err, 'Failed to delete income entry.'));
+      showToast('error', formatSupabaseError(err, 'Failed to delete income entry.'));
     }
   };
 
@@ -424,9 +759,11 @@ export function FinancePage() {
     if (!confirm(`Delete ചെലവ് (Chelavu) entry for "${entry.title}" (${money(entry.amount)})?`)) return;
     try {
       await deleteExpenseEntry(entry.id);
+      if (editingExpenseId === entry.id) resetExpenseForm();
+      showToast('success', 'ചെലവ് (Chelavu) entry deleted.');
       await loadFinanceData();
     } catch (err) {
-      alert(formatSupabaseError(err, 'Failed to delete expense entry.'));
+      showToast('error', formatSupabaseError(err, 'Failed to delete expense entry.'));
     }
   };
 
@@ -510,6 +847,7 @@ export function FinancePage() {
   // Report period & rows
   const reportBounds = useMemo(() => {
     if (reportType === 'weekly') return getWeekBounds(reportWeekAnchor);
+    if (reportType === 'annual') return { start: `${reportYear}-01-01`, end: `${reportYear}-12-31` };
     return getMonthBounds(reportYear, reportMonth);
   }, [reportType, reportWeekAnchor, reportYear, reportMonth]);
 
@@ -539,16 +877,26 @@ export function FinancePage() {
     () => reportIncomeRows.reduce((s, e) => s + Number(e.amount), 0),
     [reportIncomeRows]
   );
+  const reportCashTotal = useMemo(
+    () => reportIncomeRows.filter(e => /\bcash\b/i.test(e.notes || '')).reduce((s, e) => s + Number(e.amount), 0),
+    [reportIncomeRows]
+  );
+  const reportGpayTotal = useMemo(
+    () => reportIncomeRows.filter(e => /\bgpay\b/i.test(e.notes || '')).reduce((s, e) => s + Number(e.amount), 0),
+    [reportIncomeRows]
+  );
   const reportChelavuTotal = useMemo(
     () => reportExpenseRows.reduce((s, e) => s + Number(e.amount), 0),
     [reportExpenseRows]
   );
   const reportNetBalance = reportVaravuTotal - reportChelavuTotal;
 
-  const reportPeriodLabel =
+  const reportPeriodSubtitle =
     reportType === 'weekly'
-      ? `Weekly Report (പ്രതിവാര റിപ്പോർട്ട്): ${formatDateDisplay(reportBounds.start)} to ${formatDateDisplay(reportBounds.end)}`
-      : `Monthly Report (പ്രതിമാസ റിപ്പോർട്ട്): ${new Date(reportYear, reportMonth - 1, 1).toLocaleString('en-IN', {
+      ? `Weekly Financial Report — ${formatDateDisplay(reportBounds.start)} to ${formatDateDisplay(reportBounds.end)}`
+      : reportType === 'annual'
+      ? `Annual Financial Report — ${reportYear}`
+      : `Monthly Financial Report — ${new Date(reportYear, reportMonth - 1, 1).toLocaleString('en-IN', {
           month: 'long',
           year: 'numeric'
         })}`;
@@ -556,39 +904,51 @@ export function FinancePage() {
   const downloadCsvReport = () => {
     const lines: string[] = [];
     lines.push([escapeCsvCell('Nerayathiri Sree Bagavathi Temple — Finance Report')].join(','));
-    lines.push([escapeCsvCell(reportPeriodLabel)].join(','));
+    lines.push([escapeCsvCell(reportPeriodSubtitle)].join(','));
     lines.push('');
 
     lines.push([escapeCsvCell('വരവ് (Varavu) — Income')].join(','));
-    lines.push(['Date', 'Name (പേര്)', 'Category / Pooja (വിഭാഗം)', 'Notes (വിവരങ്ങൾ)', 'Amount (തുക ₹)'].map(escapeCsvCell).join(','));
+    lines.push(['Date', 'Name (പേര്)', 'Category', 'Mode', 'Notes', 'Amount (₹)'].map(escapeCsvCell).join(','));
     reportIncomeRows.forEach(r => {
       lines.push(
-        [formatDateDisplay(r.entry_date), r.title, getIncomeCategoryLabel(r.category), r.notes || '', Number(r.amount).toFixed(2)]
+        [
+          formatDateDisplay(r.entry_date),
+          r.title,
+          getIncomeCategoryShort(r.category),
+          getCompactPaymentMode(r.notes),
+          getCompactNotes(r.notes),
+          Number(r.amount).toFixed(2)
+        ]
           .map(escapeCsvCell)
           .join(',')
       );
     });
-    lines.push(['', '', '', escapeCsvCell('ആകെ വരവ് (Total Varavu)'), escapeCsvCell(reportVaravuTotal.toFixed(2))].join(','));
+    lines.push(['', '', '', '', escapeCsvCell('Total Varavu (ആകെ വരവ്)'), escapeCsvCell(reportVaravuTotal.toFixed(2))].join(','));
     lines.push('');
 
     lines.push([escapeCsvCell('ചെലവ് (Chelavu) — Expenses')].join(','));
-    lines.push(['Date', 'Payee / Item Name (പേര്)', 'Category (വിഭാഗം)', 'Notes (വിവരങ്ങൾ)', 'Amount (തുക ₹)'].map(escapeCsvCell).join(','));
+    lines.push(['Date', 'Payee / Item (പേര്)', 'Category', 'Notes', 'Amount (₹)'].map(escapeCsvCell).join(','));
     reportExpenseRows.forEach(r => {
       lines.push(
-        [formatDateDisplay(r.entry_date), r.title, getExpenseCategoryLabel(r.category), r.notes || '', Number(r.amount).toFixed(2)]
+        [
+          formatDateDisplay(r.entry_date),
+          r.title,
+          getExpenseCategoryShort(r.category),
+          getCompactNotes(r.notes),
+          Number(r.amount).toFixed(2)
+        ]
           .map(escapeCsvCell)
           .join(',')
       );
     });
-    lines.push(['', '', '', escapeCsvCell('ആകെ ചെലവ് (Total Chelavu)'), escapeCsvCell(reportChelavuTotal.toFixed(2))].join(','));
+    lines.push(['', '', '', escapeCsvCell('Total Chelavu (ആകെ ചെലവ്)'), escapeCsvCell(reportChelavuTotal.toFixed(2))].join(','));
     lines.push('');
 
     lines.push([escapeCsvCell('Summary (സംഗ്രഹം)'), escapeCsvCell('Amount (₹)')].join(','));
     lines.push([escapeCsvCell('Total Varavu (ആകെ വരവ്)'), escapeCsvCell(reportVaravuTotal.toFixed(2))].join(','));
     lines.push([escapeCsvCell('Total Chelavu (ആകെ ചെലവ്)'), escapeCsvCell(reportChelavuTotal.toFixed(2))].join(','));
-    lines.push([escapeCsvCell('Balance (ബാക്കി തുക)'), escapeCsvCell(reportNetBalance.toFixed(2))].join(','));
+    lines.push([escapeCsvCell('Net Balance (ബാക്കി തുക)'), escapeCsvCell(reportNetBalance.toFixed(2))].join(','));
 
-    // UTF-8 BOM so Excel renders Malayalam Unicode cleanly
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -596,6 +956,8 @@ export function FinancePage() {
     a.download =
       reportType === 'weekly'
         ? `nerayathiri-finance-weekly-${reportBounds.start}-to-${reportBounds.end}.csv`
+        : reportType === 'annual'
+        ? `nerayathiri-finance-annual-${reportYear}.csv`
         : `nerayathiri-finance-monthly-${reportYear}-${String(reportMonth).padStart(2, '0')}.csv`;
     document.body.appendChild(a);
     a.click();
@@ -604,145 +966,374 @@ export function FinancePage() {
   };
 
   const openPrintableReport = () => {
-    const win = window.open('', '_blank', 'width=960,height=780');
+    const win = window.open('', '_blank', 'width=880,height=1020');
     if (!win) {
-      alert('Please allow pop-ups to open the printable PDF report.');
+      showToast('error', 'Please allow pop-ups to open the printable A4 PDF report.');
       return;
     }
 
+    const totalRowCount = reportIncomeRows.length + reportExpenseRows.length;
+    const isDense = totalRowCount > 24;
+    const fontSize = isDense ? '9px' : '10px';
+    const cellPad = isDense ? '2px 5px' : '3px 6px';
+
     const incomeRowsHtml =
       reportIncomeRows.length === 0
-        ? `<tr><td colspan="5" style="text-align:center;color:#666;">ഈ കാലയളവിൽ വരവ് രേഖപ്പെടുത്തിയിട്ടില്ല (No income records)</td></tr>`
+        ? `<tr><td colspan="5" class="empty-row">No Varavu records for this period (വരവ് രേഖപ്പെടുത്തിയിട്ടില്ല)</td></tr>`
         : reportIncomeRows
             .map(
-              r => `
-              <tr>
-                <td>${escapeHtml(formatDateDisplay(r.entry_date))}</td>
-                <td>${escapeHtml(r.title)}</td>
-                <td>${escapeHtml(getIncomeCategoryLabel(r.category))}</td>
-                <td>${escapeHtml(r.notes || '—')}</td>
-                <td style="text-align:right;font-weight:600;">${escapeHtml(money(Number(r.amount)))}</td>
+              (r, i) => `
+              <tr class="${i % 2 === 1 ? 'alt' : ''}">
+                <td class="nowrap">${escapeHtml(formatDateDisplay(r.entry_date))}</td>
+                <td class="name-cell">${escapeHtml(r.title)}</td>
+                <td class="nowrap">${escapeHtml(getIncomeCategoryShort(r.category))}</td>
+                <td class="nowrap mode-cell">${escapeHtml(getCompactPaymentMode(r.notes))}</td>
+                <td class="amt pos">${escapeHtml(money(Number(r.amount)))}</td>
               </tr>`
             )
             .join('');
 
     const expenseRowsHtml =
       reportExpenseRows.length === 0
-        ? `<tr><td colspan="5" style="text-align:center;color:#666;">ഈ കാലയളവിൽ ചെലവ് രേഖപ്പെടുത്തിയിട്ടില്ല (No expense records)</td></tr>`
+        ? `<tr><td colspan="4" class="empty-row">No Chelavu records for this period (ചെലവ് രേഖപ്പെടുത്തിയിട്ടില്ല)</td></tr>`
         : reportExpenseRows
             .map(
-              r => `
-              <tr>
-                <td>${escapeHtml(formatDateDisplay(r.entry_date))}</td>
-                <td>${escapeHtml(r.title)}</td>
-                <td>${escapeHtml(getExpenseCategoryLabel(r.category))}</td>
-                <td>${escapeHtml(r.notes || '—')}</td>
-                <td style="text-align:right;font-weight:600;">${escapeHtml(money(Number(r.amount)))}</td>
+              (r, i) => `
+              <tr class="${i % 2 === 1 ? 'alt' : ''}">
+                <td class="nowrap">${escapeHtml(formatDateDisplay(r.entry_date))}</td>
+                <td class="name-cell">${escapeHtml(r.title)}</td>
+                <td class="nowrap">${escapeHtml(getExpenseCategoryShort(r.category))}</td>
+                <td class="amt neg">${escapeHtml(money(Number(r.amount)))}</td>
               </tr>`
             )
             .join('');
+
+    const generatedOn = new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+    const cashGpayNote =
+      reportCashTotal > 0 || reportGpayTotal > 0
+        ? `Cash ${escapeHtml(money(reportCashTotal))} · GPay ${escapeHtml(money(reportGpayTotal))}`
+        : '';
 
     const html = `<!doctype html>
 <html lang="ml">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(reportPeriodLabel)} — Nerayathiri Sree Bagavathi Temple</title>
+  <title>${escapeHtml(reportPeriodSubtitle)} — Nerayathiri Sree Bagavathi Temple</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body {
-      font-family: 'Noto Sans Malayalam', system-ui, sans-serif;
-      color: #271313;
-      margin: 24px;
-      line-height: 1.5;
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
     }
-    h1 { color: #4a0e0e; margin: 0 0 4px; font-size: 22px; }
-    h2 { color: #4a0e0e; margin: 22px 0 8px; font-size: 16px; border-bottom: 2px solid #c89b3c; padding-bottom: 4px; }
-    .meta { color: #5c3d3d; font-size: 13px; margin-bottom: 18px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
-    th, td { border: 1px solid #d9c59a; padding: 8px 10px; text-align: left; }
-    th { background: #4a0e0e; color: #fff8e7; font-weight: 600; }
-    tfoot td { background: #fff4d6; font-weight: 700; }
-    .summary { margin-top: 24px; border: 2px solid #c89b3c; border-radius: 6px; padding: 14px 18px; background: #fffdf5; max-width: 440px; }
-    .summary-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dotted #d9c59a; font-size: 14px; }
-    .summary-row:last-child { border-bottom: none; font-size: 16px; font-weight: 700; padding-top: 10px; color: #4a0e0e; }
-    .print-bar { margin-bottom: 16px; }
-    .print-btn { background: #4a0e0e; color: #fff8e7; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-family: inherit; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #271313;
+      font-family: 'Noto Sans', 'Noto Sans Malayalam', sans-serif;
+      font-size: ${fontSize};
+      line-height: 1.28;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 190mm;
+      margin: 0 auto;
+      padding: 8px 0;
+    }
+    .print-bar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 8px 12px;
+      background: #faf6ef;
+      border: 1px solid #e2d9c8;
+      border-radius: 4px;
+    }
+    .print-btn {
+      background: #4a1414;
+      color: #fff8e7;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .report-header {
+      text-align: center;
+      padding-bottom: 7px;
+      margin-bottom: 10px;
+      border-bottom: 2px solid #4a1414;
+      box-shadow: 0 2px 0 #c89b3c;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .report-header h1 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #4a1414;
+      letter-spacing: 0.3px;
+    }
+    .report-header .subtitle {
+      margin: 2px 0 1px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #6b2b18;
+    }
+    .report-header .meta {
+      font-size: 9px;
+      color: #6d574c;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 10px 0 3px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid #c89b3c;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 700;
+      color: #4a1414;
+    }
+    .section-head span {
+      font-size: 9px;
+      color: #6d574c;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin: 0 0 6px;
+    }
+    thead {
+      display: table-header-group;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th, td {
+      border: 1px solid #e2d9c8;
+      padding: ${cellPad};
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #4a1414;
+      color: #fff8e7;
+      font-size: 9.2px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    tr.alt td {
+      background: #faf6ef;
+    }
+    .nowrap {
+      white-space: nowrap;
+    }
+    .name-cell {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mode-cell {
+      text-align: center;
+      font-weight: 500;
+    }
+    .amt {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+    .pos { color: #165928; }
+    .neg { color: #7a1c1c; }
+    .empty-row {
+      text-align: center;
+      color: #77665c;
+      padding: 6px;
+      font-style: italic;
+    }
+    /* Regular final row inside tbody prevents browsers from duplicating totals across page breaks */
+    tr.total-row td {
+      background: #f5ebd4 !important;
+      font-weight: 700;
+      border-top: 1.5px solid #c89b3c;
+      color: #4a1414;
+      font-size: ${isDense ? '9.5px' : '10.2px'};
+    }
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+      padding: 8px 10px;
+      background: #faf6ef;
+      border: 1.5px solid #c89b3c;
+      border-radius: 4px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .sum-item {
+      text-align: center;
+      padding: 2px 6px;
+      border-right: 1px solid #e2d9c8;
+    }
+    .sum-item:last-child { border-right: none; }
+    .sum-label {
+      display: block;
+      font-size: 8.8px;
+      color: #5c4338;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    .sum-val {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .sig-footer {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      margin-top: 26px;
+      padding-top: 4px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .sig-box {
+      text-align: center;
+      font-size: 9px;
+      color: #5c4338;
+    }
+    .sig-line {
+      border-top: 1px solid #8a7263;
+      margin-bottom: 4px;
+    }
     @media print {
-      .print-bar { display: none; }
-      body { margin: 12px; }
+      .print-bar { display: none !important; }
+      .sheet { padding: 0; }
     }
   </style>
 </head>
 <body>
-  <div class="print-bar">
-    <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
-  </div>
-  <h1>Nerayathiri Sree Bagavathi Temple</h1>
-  <div class="meta">
-    ${escapeHtml(reportPeriodLabel)}<br/>
-    Generated on: ${escapeHtml(new Date().toLocaleString('en-IN'))}
-  </div>
-
-  <h2>വരവ് (Varavu) — Income</h2>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:14%;">Date</th>
-        <th style="width:24%;">Name (പേര്)</th>
-        <th style="width:22%;">Category / Pooja</th>
-        <th style="width:26%;">Notes (വിവരങ്ങൾ)</th>
-        <th style="width:14%;text-align:right;">Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>${incomeRowsHtml}</tbody>
-    <tfoot>
-      <tr>
-        <td colspan="4" style="text-align:right;">Total Varavu (ആകെ വരവ്)</td>
-        <td style="text-align:right;color:#155724;">${escapeHtml(money(reportVaravuTotal))}</td>
-      </tr>
-    </tfoot>
-  </table>
-
-  <h2>ചെലവ് (Chelavu) — Expenses</h2>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:14%;">Date</th>
-        <th style="width:24%;">Payee / Item (പേര്)</th>
-        <th style="width:22%;">Category</th>
-        <th style="width:26%;">Notes (വിവരങ്ങൾ)</th>
-        <th style="width:14%;text-align:right;">Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>${expenseRowsHtml}</tbody>
-    <tfoot>
-      <tr>
-        <td colspan="4" style="text-align:right;">Total Chelavu (ആകെ ചെലവ്)</td>
-        <td style="text-align:right;color:#721c24;">${escapeHtml(money(reportChelavuTotal))}</td>
-      </tr>
-    </tfoot>
-  </table>
-
-  <div class="summary">
-    <div class="summary-row">
-      <span>Total Varavu (ആകെ വരവ്)</span>
-      <span style="color:#155724;">${escapeHtml(money(reportVaravuTotal))}</span>
+  <div class="sheet">
+    <div class="print-bar">
+      <button class="print-btn" onclick="window.print()">Print / Save as PDF (A4)</button>
     </div>
-    <div class="summary-row">
-      <span>Total Chelavu (ആകെ ചെലവ്)</span>
-      <span style="color:#721c24;">${escapeHtml(money(reportChelavuTotal))}</span>
+
+    <div class="report-header">
+      <h1>Nerayathiri Sree Bagavathi Temple</h1>
+      <div class="subtitle">${escapeHtml(reportPeriodSubtitle)}</div>
+      <div class="meta">Kodikuthiparamba, Kozhikode &nbsp;|&nbsp; Generated on: ${escapeHtml(generatedOn)}${cashGpayNote ? ` &nbsp;|&nbsp; ${cashGpayNote}` : ''}</div>
     </div>
-    <div class="summary-row">
-      <span>Balance (ബാക്കി തുക)</span>
-      <span style="color:${reportNetBalance >= 0 ? '#155724' : '#721c24'};">${escapeHtml(money(reportNetBalance))}</span>
+
+    <div class="section-head">
+      <h2>വരവ് (Varavu) — Income</h2>
+      <span>${reportIncomeRows.length} entries</span>
+    </div>
+    <table>
+      <colgroup>
+        <col style="width: 14%;" />
+        <col style="width: 41%;" />
+        <col style="width: 21%;" />
+        <col style="width: 10%;" />
+        <col style="width: 14%;" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Name (പേര്)</th>
+          <th>Category</th>
+          <th style="text-align:center;">Mode</th>
+          <th style="text-align:right;">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${incomeRowsHtml}
+        <tr class="total-row">
+          <td colspan="4" style="text-align:right;">Total Varavu (ആകെ വരവ്)</td>
+          <td class="amt pos">${escapeHtml(money(reportVaravuTotal))}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="section-head">
+      <h2>ചെലവ് (Chelavu) — Expenses</h2>
+      <span>${reportExpenseRows.length} entries</span>
+    </div>
+    <table>
+      <colgroup>
+        <col style="width: 14%;" />
+        <col style="width: 51%;" />
+        <col style="width: 21%;" />
+        <col style="width: 14%;" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Payee / Item (പേര്)</th>
+          <th>Category</th>
+          <th style="text-align:right;">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${expenseRowsHtml}
+        <tr class="total-row">
+          <td colspan="3" style="text-align:right;">Total Chelavu (ആകെ ചെലവ്)</td>
+          <td class="amt neg">${escapeHtml(money(reportChelavuTotal))}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="summary-strip">
+      <div class="sum-item">
+        <span class="sum-label">Total Varavu (ആകെ വരവ്)</span>
+        <span class="sum-val pos">${escapeHtml(money(reportVaravuTotal))}</span>
+      </div>
+      <div class="sum-item">
+        <span class="sum-label">Total Chelavu (ആകെ ചെലവ്)</span>
+        <span class="sum-val neg">${escapeHtml(money(reportChelavuTotal))}</span>
+      </div>
+      <div class="sum-item">
+        <span class="sum-label">Net Balance (ബാക്കി തുക)</span>
+        <span class="sum-val ${reportNetBalance >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(reportNetBalance))}</span>
+      </div>
+    </div>
+
+    <div class="sig-footer">
+      <div class="sig-box"><div class="sig-line"></div>Prepared by</div>
+      <div class="sig-box"><div class="sig-line"></div>Treasurer</div>
+      <div class="sig-box"><div class="sig-line"></div>President</div>
     </div>
   </div>
   <script>
     window.addEventListener('load', function() {
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(function() { setTimeout(function() { window.print(); }, 250); });
+        document.fonts.ready.then(function() { setTimeout(function() { window.print(); }, 300); });
       }
     });
   </script>
@@ -783,6 +1374,7 @@ export function FinancePage() {
                 required
                 autoComplete="username"
                 placeholder="authorized-email@example.com"
+                style={{ minHeight: '44px' }}
               />
             </label>
             <label style={{ display: 'grid', gap: '6px', position: 'relative' }}>
@@ -794,7 +1386,7 @@ export function FinancePage() {
                 required
                 autoComplete="current-password"
                 placeholder="••••••••"
-                style={{ paddingRight: '55px' }}
+                style={{ paddingRight: '58px', minHeight: '44px' }}
               />
               <button
                 type="button"
@@ -802,7 +1394,7 @@ export function FinancePage() {
                 style={{
                   position: 'absolute',
                   right: '12px',
-                  bottom: '10px',
+                  bottom: '12px',
                   background: 'none',
                   border: 'none',
                   cursor: 'pointer',
@@ -815,7 +1407,7 @@ export function FinancePage() {
               </button>
             </label>
             {authError && <p className="notice">{authError}</p>}
-            <button className="button gold" disabled={signingIn} type="submit">
+            <button className="button gold" disabled={signingIn} type="submit" style={{ minHeight: '44px', justifyContent: 'center' }}>
               <Lock size={16} /> {signingIn ? 'Signing in…' : 'Sign in to Finance'}
             </button>
           </form>
@@ -827,123 +1419,654 @@ export function FinancePage() {
   return (
     <>
       <FinanceHeader
-        title="വരവ് / ചെലവ് — Finance Portal"
+        title="വരവ് / ചെലവ് — Finance"
         subtitle={`Signed in as ${userEmail}`}
+        showSignOut
+        onSignOut={handleSignOut}
       />
-      <section className="page cream" style={{ fontFamily: "'Noto Sans Malayalam', 'Plus Jakarta Sans', sans-serif" }}>
+      <section className="page cream fin-page">
         <style>{`
+          .fin-page {
+            font-family: 'Noto Sans', 'Noto Sans Malayalam', 'Plus Jakarta Sans', sans-serif;
+            background: #fdf8ee;
+            padding: 12px 12px 74px !important;
+          }
+          .fin-section-heading {
+            color: var(--maroon);
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            margin: 0 0 8px;
+          }
+          .fin-form-title {
+            color: var(--maroon);
+            font-size: 13.5px;
+            font-weight: 600;
+            margin: 0;
+          }
+          .fin-pair-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+          }
+          .fin-ml {
+            font-family: 'Noto Sans Malayalam', 'Noto Sans', 'Manjari', sans-serif;
+          }
+          .fin-layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+            max-width: 1200px;
+            margin: 0 auto;
+          }
+          /* Desktop sidebar — hidden completely on mobile */
+          .fin-desktop-sidebar {
+            display: none;
+          }
+          .fin-sidebar-brand {
+            color: #e5c76b;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 4px 10px 10px;
+            border-bottom: 1px solid #c89b3c44;
+            margin-bottom: 6px;
+          }
           .fin-nav-link {
             cursor: pointer;
-            padding: 8px 12px;
-            border-radius: 4px;
-            transition: all 0.2s;
-            opacity: 0.85;
-            display: block;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 9px;
+            min-height: 42px;
+            padding: 9px 12px;
+            border-radius: 6px;
+            transition: background 0.18s, color 0.18s;
+            background: transparent;
+            color: rgba(255, 248, 231, 0.88);
+            border: none;
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 500;
+            text-align: left;
+            width: 100%;
           }
           .fin-nav-link:hover {
-            background: rgba(200, 155, 60, 0.15);
-            opacity: 1;
+            background: rgba(200, 155, 60, 0.16);
           }
           .fin-nav-link.active {
-            background: var(--gold);
-            color: #260606 !important;
+            background: #c9a24b;
+            color: #2a0a0a !important;
             font-weight: 700;
-            opacity: 1;
+          }
+          .fin-sidebar-signout {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            margin-top: 14px;
+            width: 100%;
+            min-height: 40px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            background: transparent;
+            color: #f3dfb0;
+            border: 1px solid #c89b3c88;
+            font-size: 13px;
+            cursor: pointer;
+          }
+          .fin-sidebar-signout:hover {
+            background: rgba(200, 155, 60, 0.16);
+          }
+          /* Mobile fixed compact 4-column bottom navigation bar (uses <div> to avoid global nav rules) */
+          .fin-mobile-bottom-nav {
+            position: fixed;
+            top: auto;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 50;
+            height: 56px;
+            background: #2a0a0a;
+            border-top: 1px solid rgba(201, 162, 75, 0.4);
+            padding: 0 4px env(safe-area-inset-bottom);
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            align-items: center;
+            gap: 2px;
+            box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.22);
+          }
+          .fin-mobile-tab {
+            height: 44px;
+            max-height: 44px;
+            width: calc(100% - 6px);
+            margin: 6px 3px;
+            padding: 4px 2px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: rgba(245, 234, 214, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            font-family: inherit;
+            font-size: 10px;
+            font-weight: 500;
+            line-height: 1.05;
+            cursor: pointer;
+            transition: background 0.16s, color 0.16s;
+          }
+          .fin-mobile-tab.active {
+            background: #c9a24b;
+            color: #2a0a0a;
+            font-weight: 700;
+          }
+          .fin-content {
+            min-width: 0;
+          }
+          .fin-toast {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 6px;
+            margin-bottom: 14px;
+            font-size: 13.5px;
+            font-weight: 500;
+          }
+          .fin-toast.success {
+            background: #e6f4ea;
+            color: #155724;
+            border: 1px solid #a8dab5;
+          }
+          .fin-toast.error {
+            background: #fce8e6;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+          }
+          .fin-metrics {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+          }
+          .fin-metric-card {
+            background: #fffdf5;
+            border: 1px solid #d6b66d;
+            border-radius: 8px;
+            padding: 14px 16px;
+          }
+          .fin-metric-card.highlight {
+            border: 2px solid var(--gold);
+          }
+          .fin-metric-card small {
+            display: block;
+            font-size: 12px;
+            color: #6b4e43;
+            margin-bottom: 4px;
+          }
+          .fin-metric-card strong {
+            font-size: 21px;
+            font-variant-numeric: tabular-nums;
+          }
+          .fin-form {
+            display: grid;
+            gap: 10px;
+            background: #fffdf5;
+            border: 1px solid #e6d7bd;
+            padding: 14px;
+            border-radius: 12px;
+            box-shadow: 0 1px 4px rgba(38, 6, 6, 0.06);
+            margin-top: 6px;
+            scroll-margin-top: 64px;
+          }
+          .fin-form.editing {
+            border: 2px solid var(--gold);
+            box-shadow: 0 0 0 3px rgba(200, 155, 60, 0.16);
+          }
+          .fin-form-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+          }
+          .fin-form label {
+            display: grid;
+            gap: 4px;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: #5a3b2c;
+          }
+          .fin-form input,
+          .fin-form select {
+            width: 100%;
+            height: 38px;
+            min-height: 38px;
+            padding: 6px 10px;
+            border: 1px solid #dfd0b8;
+            border-radius: 8px;
+            background: #ffffff;
+            font-size: 13.5px;
+            color: #271313;
+          }
+          .fin-form-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 2px;
+          }
+          .fin-form-actions .button {
+            min-height: 40px;
+            padding: 8px 16px;
+            font-size: 13.5px;
+            border-radius: 8px;
+            width: 100%;
+            justify-content: center;
+          }
+          .fin-filter-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+          }
+          .fin-filter-row select {
+            width: 100%;
+            height: 38px;
+            min-height: 38px;
+            padding: 6px 10px;
+            border: 1px solid #dfd0b8;
+            border-radius: 8px;
+            background: #fffdf5;
+            font-size: 13px;
+          }
+          .fin-ledger-header {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 18px;
+          }
+          .fin-search {
+            width: 100%;
+            height: 38px;
+            min-height: 38px;
+            padding: 6px 11px;
+            border: 1px solid #dfd0b8;
+            border-radius: 8px;
+            background: #ffffff;
+            font-size: 13.5px;
+          }
+          .fin-section-card {
+            background: #fffdf5;
+            border: 1px solid #d6b66d;
+            border-radius: 8px;
+            padding: 16px;
+            margin-top: 16px;
+          }
+          .fin-desktop-table {
+            display: none;
           }
           .fin-table {
             width: 100%;
             border-collapse: collapse;
             margin-top: 12px;
             font-size: 13px;
+            background: #fffdf5;
           }
           .fin-table th, .fin-table td {
             border: 1px solid #ead9b1;
             padding: 9px 10px;
             text-align: left;
+            vertical-align: middle;
           }
           .fin-table th {
             background: #4a0e0e;
             color: #fff1cb;
+            white-space: nowrap;
           }
-          .fin-form {
+          .fin-table tbody tr:nth-child(even) td {
+            background: #faf6ef;
+          }
+          .fin-action-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+          }
+          .fin-btn-edit {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 9px;
+            border-radius: 5px;
+            border: 1px solid #c89b3c;
+            background: #fff8e7;
+            color: #4a1414;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+          }
+          .fin-btn-delete {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 9px;
+            border-radius: 5px;
+            border: 1px solid #e6b8b8;
+            background: #fff5f5;
+            color: #721c24;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+          }
+          .fin-mobile-cards {
             display: grid;
-            gap: 12px;
-            background: #fffdf5;
-            border: 1px solid #d6b66d;
-            padding: 18px;
-            border-radius: 6px;
+            gap: 10px;
             margin-top: 12px;
           }
-          .fin-ml {
-            font-family: 'Noto Sans Malayalam', 'Manjari', sans-serif;
-          }
-          .fin-section-card {
+          .fin-entry-card {
             background: #fffdf5;
-            border: 1px solid #d6b66d;
-            border-radius: 6px;
-            padding: 16px;
-            margin-top: 16px;
+            border: 1px solid #dfc99b;
+            border-radius: 8px;
+            padding: 12px 14px;
+            display: grid;
+            gap: 8px;
+          }
+          .fin-entry-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 10px;
+          }
+          .fin-entry-name {
+            font-weight: 700;
+            font-size: 14.5px;
+            color: #271313;
+            word-break: break-word;
+          }
+          .fin-entry-amt {
+            font-weight: 700;
+            font-size: 16px;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+          }
+          .fin-entry-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 12px;
+          }
+          .fin-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #f5ebd4;
+            color: #4a261f;
+            font-weight: 500;
+          }
+          .fin-pill.mode {
+            background: #e9eef7;
+            color: #223b66;
+          }
+          .fin-entry-notes {
+            font-size: 12.5px;
+            color: #5c4338;
+          }
+          .fin-entry-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            padding-top: 4px;
+            border-top: 1px dashed #e7d4ab;
+          }
+          .fin-entry-actions .fin-btn-edit,
+          .fin-entry-actions .fin-btn-delete {
+            justify-content: center;
+            min-height: 38px;
+          }
+          .fin-report-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 4px;
+          }
+          .fin-report-buttons .button {
+            min-height: 44px;
+            width: 100%;
+            justify-content: center;
+          }
+          @media (min-width: 640px) {
+            .fin-metrics {
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+            .fin-report-buttons {
+              flex-direction: row;
+            }
+            .fin-report-buttons .button {
+              width: auto;
+            }
+          }
+          @media (min-width: 768px) {
+            .fin-page {
+              padding: 24px clamp(20px, 4vw, 48px) 40px !important;
+            }
+            .fin-section-heading {
+              font-size: 22px;
+            }
+            .fin-form {
+              padding: 22px;
+              gap: 14px;
+            }
+            .fin-form-title {
+              font-size: 16.5px;
+            }
+            .fin-form label {
+              font-size: 12.5px;
+            }
+            .fin-form input,
+            .fin-form select {
+              height: 42px;
+              min-height: 42px;
+              font-size: 14px;
+            }
+            .fin-layout {
+              grid-template-columns: 240px minmax(0, 1fr);
+              gap: 20px;
+              align-items: start;
+            }
+            .fin-desktop-sidebar {
+              display: flex;
+              flex-direction: column;
+              width: 240px;
+              flex-shrink: 0;
+              position: sticky;
+              top: 72px;
+              background: #2a0a0a;
+              color: #fff8e7;
+              padding: 14px 12px;
+              border-radius: 8px;
+              border: 1px solid rgba(201, 162, 75, 0.4);
+              gap: 4px;
+            }
+            .fin-mobile-bottom-nav {
+              display: none;
+            }
+            .fin-form-grid {
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .fin-form-actions {
+              flex-direction: row;
+              align-items: center;
+            }
+            .fin-form-actions .button {
+              width: auto;
+              min-width: 200px;
+            }
+            .fin-filter-row {
+              display: flex;
+              gap: 12px;
+              max-width: 360px;
+            }
+            .fin-ledger-header {
+              flex-direction: row;
+              align-items: center;
+              justify-content: space-between;
+            }
+            .fin-search {
+              max-width: 320px;
+            }
+            .fin-desktop-table {
+              display: block;
+            }
+            .fin-mobile-cards {
+              display: none;
+            }
           }
         `}</style>
 
-        <div className="dash">
-          <aside>
-            <b className="fin-ml">Finance (വരവ് / ചെലവ്)</b>
-            <a className={tab === 'overview' ? 'fin-nav-link active' : 'fin-nav-link'} onClick={() => setTab('overview')}>
-              Summary (സംഗ്രഹം)
-            </a>
-            <a className={tab === 'varavu' ? 'fin-nav-link active' : 'fin-nav-link'} onClick={() => setTab('varavu')}>
-              വരവ് (Varavu)
-            </a>
-            <a className={tab === 'chelavu' ? 'fin-nav-link active' : 'fin-nav-link'} onClick={() => setTab('chelavu')}>
-              ചെലവ് (Chelavu)
-            </a>
-            <a className={tab === 'reports' ? 'fin-nav-link active' : 'fin-nav-link'} onClick={() => setTab('reports')}>
-              Reports (റിപ്പോർട്ട്)
-            </a>
+        <div className="fin-layout">
+          {/* Desktop Sidebar — rendered on >= 768px only */}
+          <aside className="fin-desktop-sidebar" role="tablist" aria-label="Finance Sections">
+            <div className="fin-sidebar-brand fin-ml">Finance (വരവ് / ചെലവ്)</div>
             <button
-              onClick={handleSignOut}
-              className="button outline"
-              style={{ marginTop: '20px', width: '100%', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'overview'}
+              className={tab === 'overview' ? 'fin-nav-link active' : 'fin-nav-link'}
+              onClick={() => setTab('overview')}
             >
+              <PieChart size={18} />
+              <span>Summary (സംഗ്രഹം)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'varavu'}
+              className={tab === 'varavu' ? 'fin-nav-link active' : 'fin-nav-link'}
+              onClick={() => setTab('varavu')}
+            >
+              <ArrowDownLeft size={18} />
+              <span>Varavu (വരവ്)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'chelavu'}
+              className={tab === 'chelavu' ? 'fin-nav-link active' : 'fin-nav-link'}
+              onClick={() => setTab('chelavu')}
+            >
+              <ArrowUpRight size={18} />
+              <span>Chelavu (ചെലവ്)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'reports'}
+              className={tab === 'reports' ? 'fin-nav-link active' : 'fin-nav-link'}
+              onClick={() => setTab('reports')}
+            >
+              <FileText size={18} />
+              <span>Reports (റിപ്പോർട്ട്)</span>
+            </button>
+            <button type="button" onClick={handleSignOut} className="fin-sidebar-signout">
               <LogOut size={14} /> Sign Out
             </button>
           </aside>
 
-          <div>
+          {/* Mobile Fixed Bottom 4-Tab Bar — rendered on < 768px only, avoids global <nav> CSS */}
+          <div className="fin-mobile-bottom-nav" role="tablist" aria-label="Finance Navigation">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'overview'}
+              className={tab === 'overview' ? 'fin-mobile-tab active' : 'fin-mobile-tab'}
+              onClick={() => setTab('overview')}
+            >
+              <PieChart size={16} />
+              <span>Summary</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'varavu'}
+              className={tab === 'varavu' ? 'fin-mobile-tab active' : 'fin-mobile-tab'}
+              onClick={() => setTab('varavu')}
+            >
+              <ArrowDownLeft size={16} />
+              <span>Varavu</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'chelavu'}
+              className={tab === 'chelavu' ? 'fin-mobile-tab active' : 'fin-mobile-tab'}
+              onClick={() => setTab('chelavu')}
+            >
+              <ArrowUpRight size={16} />
+              <span>Chelavu</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'reports'}
+              className={tab === 'reports' ? 'fin-mobile-tab active' : 'fin-mobile-tab'}
+              onClick={() => setTab('reports')}
+            >
+              <FileText size={16} />
+              <span>Reports</span>
+            </button>
+          </div>
+
+          <div className="fin-content">
+            {statusMessage && (
+              <div className={`fin-toast ${statusMessage.type}`} role="status">
+                <span>{statusMessage.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusMessage(null)}
+                  aria-label="Dismiss notification"
+                  style={{ background: 'none', border: 'none', color: 'inherit', padding: '2px', display: 'flex' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+
             {dataError && <p className="notice">{dataError}</p>}
+
             {loadingData ? (
-              <p>Loading finance records…</p>
+              <p style={{ padding: '24px 0' }}>Loading finance records…</p>
             ) : (
               <>
                 {tab === 'overview' && (
                   <div>
-                    <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'end', marginBottom: '16px' }}>
-                      <label style={{ display: 'grid', gap: '4px', minWidth: '150px' }}>
-                        <small>Selected Month</small>
-                        <select value={selectedMonth} onChange={e => setSelectedMonth(Number(e.target.value))}>
-                          {Array.from({ length: 12 }, (_, i) => (
-                            <option key={i} value={i + 1}>
-                              {new Date(2027, i, 1).toLocaleString('en-IN', { month: 'long' })}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label style={{ display: 'grid', gap: '4px', minWidth: '120px' }}>
-                        <small>Selected Year</small>
-                        <select value={selectedYear} onChange={e => setSelectedYear(Number(e.target.value))}>
-                          {availableYears.map(y => (
-                            <option key={y} value={y}>{y}</option>
-                          ))}
-                        </select>
-                      </label>
+                    <div className="fin-filter-row">
+                      <select
+                        aria-label="Select Month"
+                        value={selectedMonth}
+                        onChange={e => setSelectedMonth(Number(e.target.value))}
+                      >
+                        {Array.from({ length: 12 }, (_, i) => (
+                          <option key={i} value={i + 1}>
+                            {new Date(2027, i, 1).toLocaleString('en-IN', { month: 'long' })}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Select Year"
+                        value={selectedYear}
+                        onChange={e => setSelectedYear(Number(e.target.value))}
+                      >
+                        {availableYears.map(y => (
+                          <option key={y} value={y}>{y}</option>
+                        ))}
+                      </select>
                     </div>
 
-                    <h3 className="fin-ml" style={{ margin: '8px 0 10px', color: 'var(--maroon)' }}>
+                    <h3 className="fin-ml" style={{ margin: '6px 0 10px', color: 'var(--maroon)', fontSize: '16.5px' }}>
                       Monthly Balance — {new Date(selectedYear, selectedMonth - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })}
                     </h3>
-                    <div className="metrics">
-                      <article>
+                    <div className="fin-metrics">
+                      <article className="fin-metric-card">
                         <small className="fin-ml">Monthly വരവ് (Varavu)</small>
                         <strong style={{ color: '#155724' }}>{money(monthlyVaravu)}</strong>
                         {(monthlyCashVaravu > 0 || monthlyGpayVaravu > 0) && (
@@ -952,11 +2075,11 @@ export function FinancePage() {
                           </div>
                         )}
                       </article>
-                      <article>
+                      <article className="fin-metric-card">
                         <small className="fin-ml">Monthly ചെലവ് (Chelavu)</small>
                         <strong style={{ color: '#721c24' }}>{money(monthlyChelavu)}</strong>
                       </article>
-                      <article style={{ border: '2px solid var(--gold)' }}>
+                      <article className="fin-metric-card highlight">
                         <small className="fin-ml">Monthly ബാക്കി തുക (Balance)</small>
                         <strong style={{ color: monthlyBalance >= 0 ? '#155724' : '#721c24' }}>
                           {money(monthlyBalance)}
@@ -964,19 +2087,19 @@ export function FinancePage() {
                       </article>
                     </div>
 
-                    <h3 className="fin-ml" style={{ margin: '24px 0 10px', color: 'var(--maroon)' }}>
+                    <h3 className="fin-ml" style={{ margin: '22px 0 10px', color: 'var(--maroon)', fontSize: '16.5px' }}>
                       Total Balance (Overall)
                     </h3>
-                    <div className="metrics">
-                      <article>
+                    <div className="fin-metrics">
+                      <article className="fin-metric-card">
                         <small className="fin-ml">ആകെ വരവ് (Total Varavu)</small>
                         <strong style={{ color: '#155724' }}>{money(totalVaravu)}</strong>
                       </article>
-                      <article>
+                      <article className="fin-metric-card">
                         <small className="fin-ml">ആകെ ചെലവ് (Total Chelavu)</small>
                         <strong style={{ color: '#721c24' }}>{money(totalChelavu)}</strong>
                       </article>
-                      <article style={{ border: '2px solid var(--gold)' }}>
+                      <article className="fin-metric-card highlight">
                         <small className="fin-ml">ബാക്കി തുക (Total Balance)</small>
                         <strong style={{ color: totalBalance >= 0 ? '#155724' : '#721c24' }}>
                           {money(totalBalance)}
@@ -986,7 +2109,7 @@ export function FinancePage() {
 
                     <div className="fin-section-card">
                       <h4 style={{ margin: '0 0 10px', color: 'var(--maroon)' }}>Monthly Breakdown by Category</h4>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '18px' }}>
                         <div>
                           <strong className="fin-ml" style={{ color: '#155724' }}>വരവ് (Varavu)</strong>
                           <div style={{ display: 'grid', gap: '6px', marginTop: '8px', fontSize: '13px' }}>
@@ -996,8 +2119,8 @@ export function FinancePage() {
                                 .reduce((s, e) => s + Number(e.amount), 0);
                               return (
                                 <div key={c.value} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1', paddingBottom: '3px' }}>
-                                  <span className="fin-ml">{c.label} ({c.labelMl})</span>
-                                  <strong>{money(sum)}</strong>
+                                  <span className="fin-ml">{c.label}</span>
+                                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{money(sum)}</strong>
                                 </div>
                               );
                             })}
@@ -1012,8 +2135,8 @@ export function FinancePage() {
                                 .reduce((s, e) => s + Number(e.amount), 0);
                               return (
                                 <div key={c.value} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1', paddingBottom: '3px' }}>
-                                  <span className="fin-ml">{c.label} ({c.labelMl})</span>
-                                  <strong>{money(sum)}</strong>
+                                  <span className="fin-ml">{c.label}</span>
+                                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{money(sum)}</strong>
                                 </div>
                               );
                             })}
@@ -1026,10 +2149,18 @@ export function FinancePage() {
 
                 {tab === 'varavu' && (
                   <div>
-                    <h3 className="fin-ml" style={{ color: 'var(--maroon)' }}>വരവ് (Varavu) — Pooja & General Income</h3>
-                    <form onSubmit={handleAddIncome} className="fin-form">
-                      <strong className="fin-ml">Add വരവ് Entry (By Individual Name)</strong>
-                      <div className="form-grid">
+                    <h3 className="fin-ml fin-section-heading">
+                      വരവ് (Varavu) — Income
+                    </h3>
+                    <form
+                      ref={incomeFormRef}
+                      onSubmit={handleSubmitIncome}
+                      className={`fin-form ${editingIncomeId ? 'editing' : ''}`}
+                    >
+                      <strong className="fin-ml fin-form-title">
+                        {editingIncomeId ? 'Edit വരവ് (Varavu) Entry' : 'Add വരവ് Entry'}
+                      </strong>
+                      <div className="fin-form-grid">
                         <label>
                           Devotee / Donor Name (പേര്)
                           <input
@@ -1049,62 +2180,84 @@ export function FinancePage() {
                             ))}
                           </select>
                         </label>
-                        <label>
-                          Payment Mode
-                          <select value={incPaymentMode} onChange={e => setIncPaymentMode(e.target.value as 'Cash' | 'GPay' | 'Other')}>
-                            <option value="Cash">Cash (നേരിട്ട്)</option>
-                            <option value="GPay">GPay</option>
-                            <option value="Other">Other</option>
-                          </select>
-                        </label>
-                        <label>
-                          Amount (₹)
-                          <input
-                            type="number"
-                            min="1"
-                            step="0.01"
-                            value={incAmount}
-                            onChange={e => setIncAmount(e.target.value)}
-                            required
-                          />
-                        </label>
-                        <label>
-                          Date
-                          <input type="date" value={incDate} onChange={e => setIncDate(e.target.value)} required />
-                        </label>
+                        <div className="fin-pair-row">
+                          <label>
+                            Payment Mode
+                            <select
+                              value={incPaymentMode}
+                              onChange={e => setIncPaymentMode(e.target.value as PaymentMode)}
+                            >
+                              <option value="Cash">Cash (നേരിട്ട്)</option>
+                              <option value="GPay">GPay</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </label>
+                          <label>
+                            Amount (₹)
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              value={incAmount}
+                              onChange={e => setIncAmount(e.target.value)}
+                              required
+                              placeholder="0"
+                            />
+                          </label>
+                        </div>
+                        <div className="fin-pair-row">
+                          <label>
+                            Date
+                            <input type="date" value={incDate} onChange={e => setIncDate(e.target.value)} required />
+                          </label>
+                          <label>
+                            Notes (Optional)
+                            <input
+                              value={incNotes}
+                              onChange={e => setIncNotes(e.target.value)}
+                              placeholder="Star / purpose"
+                            />
+                          </label>
+                        </div>
                       </div>
-                      <label>
-                        Notes (വിവരങ്ങൾ)
-                        <input
-                          value={incNotes}
-                          onChange={e => setIncNotes(e.target.value)}
-                          placeholder="Pooja star, purpose, etc."
-                        />
-                      </label>
-                      <button className="button gold" disabled={savingIncome} style={{ maxWidth: '220px' }}>
-                        <Plus size={16} /> {savingIncome ? 'Saving…' : 'Add വരവ് (Varavu)'}
-                      </button>
+                      <div className="fin-form-actions">
+                        <button className="button gold" disabled={savingIncome} type="submit">
+                          {editingIncomeId ? <Pencil size={15} /> : <Plus size={16} />}
+                          {savingIncome
+                            ? 'Saving…'
+                            : editingIncomeId
+                            ? 'Update വരവ് (Varavu)'
+                            : 'Add വരവ് (Varavu)'}
+                        </button>
+                        {editingIncomeId && (
+                          <button type="button" className="button outline" onClick={resetIncomeForm}>
+                            Cancel Edit
+                          </button>
+                        )}
+                      </div>
                     </form>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginTop: '22px', flexWrap: 'wrap' }}>
+                    <div className="fin-ledger-header">
                       <h4 className="fin-ml" style={{ margin: 0 }}>വരവ് Ledger ({filteredIncomeList.length})</h4>
                       <input
-                        placeholder="Search by individual name, category, notes…"
+                        className="fin-search"
+                        placeholder="Search name, category, notes…"
                         value={incomeSearch}
                         onChange={e => setIncomeSearch(e.target.value)}
-                        style={{ minWidth: '240px', padding: '7px 10px' }}
                       />
                     </div>
-                    <div className="table-wrap">
+
+                    {/* Desktop Table */}
+                    <div className="fin-desktop-table table-wrap">
                       <table className="fin-table">
                         <thead>
                           <tr>
                             <th>Date</th>
                             <th>Individual Name (പേര്)</th>
-                            <th>Pooja / Category</th>
-                            <th>Notes (വിവരങ്ങൾ)</th>
+                            <th>Category</th>
+                            <th>Mode / Notes</th>
                             <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                            <th>Action</th>
+                            <th>Actions</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1115,20 +2268,30 @@ export function FinancePage() {
                           ) : (
                             filteredIncomeList.map(entry => (
                               <tr key={entry.id}>
-                                <td>{formatDateDisplay(entry.entry_date)}</td>
+                                <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
                                 <td><strong>{entry.title}</strong></td>
-                                <td className="fin-ml">{getIncomeCategoryLabel(entry.category)}</td>
+                                <td style={{ whiteSpace: 'nowrap' }}>{getIncomeCategoryShort(entry.category)}</td>
                                 <td>{entry.notes || '—'}</td>
-                                <td style={{ textAlign: 'right', color: '#155724', fontWeight: 700 }}>{money(entry.amount)}</td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteIncome(entry)}
-                                    title="Delete entry"
-                                    style={{ color: '#721c24', background: 'none', border: 'none', cursor: 'pointer' }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
+                                <td style={{ textAlign: 'right', color: '#155724', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                  {money(entry.amount)}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  <div className="fin-action-group">
+                                    <button
+                                      type="button"
+                                      className="fin-btn-edit"
+                                      onClick={() => handleStartEditIncome(entry)}
+                                    >
+                                      <Pencil size={13} /> Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="fin-btn-delete"
+                                      onClick={() => handleDeleteIncome(entry)}
+                                    >
+                                      <Trash2 size={13} /> Delete
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             ))
@@ -1136,15 +2299,67 @@ export function FinancePage() {
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Mobile Cards */}
+                    <div className="fin-mobile-cards">
+                      {filteredIncomeList.length === 0 ? (
+                        <div className="fin-entry-card" style={{ textAlign: 'center', color: '#666' }}>
+                          No income records found.
+                        </div>
+                      ) : (
+                        filteredIncomeList.map(entry => {
+                          const mode = getCompactPaymentMode(entry.notes);
+                          const shortNote = getCompactNotes(entry.notes);
+                          return (
+                            <article className="fin-entry-card" key={entry.id}>
+                              <div className="fin-entry-top">
+                                <div className="fin-entry-name">{entry.title}</div>
+                                <div className="fin-entry-amt" style={{ color: '#155724' }}>{money(entry.amount)}</div>
+                              </div>
+                              <div className="fin-entry-meta">
+                                <span className="fin-pill">{formatDateDisplay(entry.entry_date)}</span>
+                                <span className="fin-pill">{getIncomeCategoryShort(entry.category)}</span>
+                                {mode !== '—' && <span className="fin-pill mode">{mode}</span>}
+                              </div>
+                              {shortNote !== '—' && <div className="fin-entry-notes">{shortNote}</div>}
+                              <div className="fin-entry-actions">
+                                <button
+                                  type="button"
+                                  className="fin-btn-edit"
+                                  onClick={() => handleStartEditIncome(entry)}
+                                >
+                                  <Pencil size={14} /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="fin-btn-delete"
+                                  onClick={() => handleDeleteIncome(entry)}
+                                >
+                                  <Trash2 size={14} /> Delete
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {tab === 'chelavu' && (
                   <div>
-                    <h3 className="fin-ml" style={{ color: 'var(--maroon)' }}>ചെലവ് (Chelavu) — Temple Expenses</h3>
-                    <form onSubmit={handleAddExpense} className="fin-form">
-                      <strong className="fin-ml">Add ചെലവ് Entry (By Payee / Item Name)</strong>
-                      <div className="form-grid">
+                    <h3 className="fin-ml fin-section-heading">
+                      ചെലവ് (Chelavu) — Expenses
+                    </h3>
+                    <form
+                      ref={expenseFormRef}
+                      onSubmit={handleSubmitExpense}
+                      className={`fin-form ${editingExpenseId ? 'editing' : ''}`}
+                    >
+                      <strong className="fin-ml fin-form-title">
+                        {editingExpenseId ? 'Edit ചെലവ് (Chelavu) Entry' : 'Add ചെലവ് Entry'}
+                      </strong>
+                      <div className="fin-form-grid">
                         <label>
                           Payee / Item Name (പേര്)
                           <input
@@ -1164,45 +2379,62 @@ export function FinancePage() {
                             ))}
                           </select>
                         </label>
+                        <div className="fin-pair-row">
+                          <label>
+                            Amount (₹)
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              value={expAmount}
+                              onChange={e => setExpAmount(e.target.value)}
+                              required
+                              placeholder="0"
+                            />
+                          </label>
+                          <label>
+                            Date
+                            <input type="date" value={expDate} onChange={e => setExpDate(e.target.value)} required />
+                          </label>
+                        </div>
                         <label>
-                          Amount (₹)
+                          Notes (Optional)
                           <input
-                            type="number"
-                            min="1"
-                            step="0.01"
-                            value={expAmount}
-                            onChange={e => setExpAmount(e.target.value)}
-                            required
+                            value={expNotes}
+                            onChange={e => setExpNotes(e.target.value)}
+                            placeholder="Vendor details, purpose, etc."
                           />
                         </label>
-                        <label>
-                          Date
-                          <input type="date" value={expDate} onChange={e => setExpDate(e.target.value)} required />
-                        </label>
                       </div>
-                      <label>
-                        Notes (വിവരങ്ങൾ)
-                        <input
-                          value={expNotes}
-                          onChange={e => setExpNotes(e.target.value)}
-                          placeholder="Vendor details, bill number, purpose, etc."
-                        />
-                      </label>
-                      <button className="button gold" disabled={savingExpense} style={{ maxWidth: '220px' }}>
-                        <Plus size={16} /> {savingExpense ? 'Saving…' : 'Add ചെലവ് (Chelavu)'}
-                      </button>
+                      <div className="fin-form-actions">
+                        <button className="button gold" disabled={savingExpense} type="submit">
+                          {editingExpenseId ? <Pencil size={15} /> : <Plus size={16} />}
+                          {savingExpense
+                            ? 'Saving…'
+                            : editingExpenseId
+                            ? 'Update ചെലവ് (Chelavu)'
+                            : 'Add ചെലവ് (Chelavu)'}
+                        </button>
+                        {editingExpenseId && (
+                          <button type="button" className="button outline" onClick={resetExpenseForm}>
+                            Cancel Edit
+                          </button>
+                        )}
+                      </div>
                     </form>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginTop: '22px', flexWrap: 'wrap' }}>
+                    <div className="fin-ledger-header">
                       <h4 className="fin-ml" style={{ margin: 0 }}>ചെലവ് Ledger ({filteredExpenseList.length})</h4>
                       <input
-                        placeholder="Search by payee/item name, category, notes…"
+                        className="fin-search"
+                        placeholder="Search payee/item, category, notes…"
                         value={expenseSearch}
                         onChange={e => setExpenseSearch(e.target.value)}
-                        style={{ minWidth: '240px', padding: '7px 10px' }}
                       />
                     </div>
-                    <div className="table-wrap">
+
+                    {/* Desktop Table */}
+                    <div className="fin-desktop-table table-wrap">
                       <table className="fin-table">
                         <thead>
                           <tr>
@@ -1211,7 +2443,7 @@ export function FinancePage() {
                             <th>Category</th>
                             <th>Notes (വിവരങ്ങൾ)</th>
                             <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                            <th>Action</th>
+                            <th>Actions</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1222,20 +2454,30 @@ export function FinancePage() {
                           ) : (
                             filteredExpenseList.map(entry => (
                               <tr key={entry.id}>
-                                <td>{formatDateDisplay(entry.entry_date)}</td>
+                                <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
                                 <td><strong>{entry.title}</strong></td>
-                                <td className="fin-ml">{getExpenseCategoryLabel(entry.category)}</td>
+                                <td style={{ whiteSpace: 'nowrap' }}>{getExpenseCategoryShort(entry.category)}</td>
                                 <td>{entry.notes || '—'}</td>
-                                <td style={{ textAlign: 'right', color: '#721c24', fontWeight: 700 }}>{money(entry.amount)}</td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteExpense(entry)}
-                                    title="Delete entry"
-                                    style={{ color: '#721c24', background: 'none', border: 'none', cursor: 'pointer' }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
+                                <td style={{ textAlign: 'right', color: '#721c24', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                  {money(entry.amount)}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  <div className="fin-action-group">
+                                    <button
+                                      type="button"
+                                      className="fin-btn-edit"
+                                      onClick={() => handleStartEditExpense(entry)}
+                                    >
+                                      <Pencil size={13} /> Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="fin-btn-delete"
+                                      onClick={() => handleDeleteExpense(entry)}
+                                    >
+                                      <Trash2 size={13} /> Delete
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             ))
@@ -1243,27 +2485,74 @@ export function FinancePage() {
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Mobile Cards */}
+                    <div className="fin-mobile-cards">
+                      {filteredExpenseList.length === 0 ? (
+                        <div className="fin-entry-card" style={{ textAlign: 'center', color: '#666' }}>
+                          No expense records found.
+                        </div>
+                      ) : (
+                        filteredExpenseList.map(entry => (
+                          <article className="fin-entry-card" key={entry.id}>
+                            <div className="fin-entry-top">
+                              <div className="fin-entry-name">{entry.title}</div>
+                              <div className="fin-entry-amt" style={{ color: '#721c24' }}>{money(entry.amount)}</div>
+                            </div>
+                            <div className="fin-entry-meta">
+                              <span className="fin-pill">{formatDateDisplay(entry.entry_date)}</span>
+                              <span className="fin-pill">{getExpenseCategoryShort(entry.category)}</span>
+                            </div>
+                            {entry.notes && <div className="fin-entry-notes">{entry.notes}</div>}
+                            <div className="fin-entry-actions">
+                              <button
+                                type="button"
+                                className="fin-btn-edit"
+                                onClick={() => handleStartEditExpense(entry)}
+                              >
+                                <Pencil size={14} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="fin-btn-delete"
+                                onClick={() => handleDeleteExpense(entry)}
+                              >
+                                <Trash2 size={14} /> Delete
+                              </button>
+                            </div>
+                          </article>
+                        ))
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {tab === 'reports' && (
                   <div>
-                    <h3 className="fin-ml" style={{ color: 'var(--maroon)' }}>Download Reports (റിപ്പോർട്ട്)</h3>
+                    <h3 className="fin-ml" style={{ color: 'var(--maroon)', margin: '0 0 6px' }}>
+                      Download Reports (റിപ്പോർട്ട്)
+                    </h3>
                     <div className="fin-form">
-                      <div className="form-grid">
+                      <div className="fin-form-grid">
                         <label>
                           Report Type
-                          <select value={reportType} onChange={e => setReportType(e.target.value as 'weekly' | 'monthly')}>
+                          <select value={reportType} onChange={e => setReportType(e.target.value as ReportType)}>
                             <option value="weekly">Weekly Report (പ്രതിവാര റിപ്പോർട്ട്)</option>
                             <option value="monthly">Monthly Report (പ്രതിമാസ റിപ്പോർട്ട്)</option>
+                            <option value="annual">Annual Report (വാർഷിക റിപ്പോർട്ട്)</option>
                           </select>
                         </label>
-                        {reportType === 'weekly' ? (
+                        {reportType === 'weekly' && (
                           <label>
                             Pick any date in the week (Mon–Sun)
-                            <input type="date" value={reportWeekAnchor} onChange={e => setReportWeekAnchor(e.target.value)} />
+                            <input
+                              type="date"
+                              value={reportWeekAnchor}
+                              onChange={e => setReportWeekAnchor(e.target.value)}
+                            />
                           </label>
-                        ) : (
+                        )}
+                        {reportType === 'monthly' && (
                           <>
                             <label>
                               Month
@@ -1285,29 +2574,44 @@ export function FinancePage() {
                             </label>
                           </>
                         )}
+                        {reportType === 'annual' && (
+                          <label>
+                            Year
+                            <select value={reportYear} onChange={e => setReportYear(Number(e.target.value))}>
+                              {availableYears.map(y => (
+                                <option key={y} value={y}>{y}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                       </div>
 
-                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '6px' }}>
-                        <button type="button" className="button gold" onClick={downloadCsvReport}>
-                          <Download size={16} /> Download CSV (Excel / Malayalam)
+                      <div className="fin-report-buttons">
+                        <button type="button" className="button gold" onClick={openPrintableReport}>
+                          <Printer size={16} /> Printable 1-Page A4 PDF
                         </button>
-                        <button type="button" className="button outline" onClick={openPrintableReport}>
-                          <Printer size={16} /> Printable / Save PDF (Malayalam)
+                        <button type="button" className="button outline" onClick={downloadCsvReport}>
+                          <Download size={16} /> Download CSV (Excel)
                         </button>
                       </div>
                     </div>
 
-                    <div className="metrics" style={{ marginTop: '18px' }}>
-                      <article>
+                    <div className="fin-metrics" style={{ marginTop: '16px' }}>
+                      <article className="fin-metric-card">
                         <small className="fin-ml">Total Varavu (ആകെ വരവ്)</small>
                         <strong style={{ color: '#155724' }}>{money(reportVaravuTotal)}</strong>
+                        {(reportCashTotal > 0 || reportGpayTotal > 0) && (
+                          <div style={{ fontSize: '11.5px', color: '#4d6b53', marginTop: '4px' }}>
+                            Cash: {money(reportCashTotal)} · GPay: {money(reportGpayTotal)}
+                          </div>
+                        )}
                       </article>
-                      <article>
+                      <article className="fin-metric-card">
                         <small className="fin-ml">Total Chelavu (ആകെ ചെലവ്)</small>
                         <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
                       </article>
-                      <article style={{ border: '2px solid var(--gold)' }}>
-                        <small className="fin-ml">Balance (ബാക്കി തുക)</small>
+                      <article className="fin-metric-card highlight">
+                        <small className="fin-ml">Net Balance (ബാക്കി തുക)</small>
                         <strong style={{ color: reportNetBalance >= 0 ? '#155724' : '#721c24' }}>
                           {money(reportNetBalance)}
                         </strong>
@@ -1315,7 +2619,7 @@ export function FinancePage() {
                     </div>
 
                     <p style={{ marginTop: '12px', fontSize: '13px', color: '#5c3d3d' }}>
-                      {reportPeriodLabel} · {reportIncomeRows.length} Varavu entries · {reportExpenseRows.length} Chelavu entries
+                      {reportPeriodSubtitle} · {reportIncomeRows.length} Varavu · {reportExpenseRows.length} Chelavu
                     </p>
                   </div>
                 )}

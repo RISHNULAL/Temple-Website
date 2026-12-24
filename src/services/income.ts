@@ -61,6 +61,33 @@ export async function createIncomeEntry(entry: CreateIncomeInput): Promise<Incom
   return data as IncomeEntryDb;
 }
 
+export async function updateIncomeEntry(id: string, entry: CreateIncomeInput): Promise<IncomeEntryDb> {
+  if (!supabase) throw new Error('Supabase client is not initialized.');
+  const { data, error } = await supabase
+    .from('finance_records')
+    .update({
+      title: entry.title,
+      category: entry.category,
+      amount: entry.amount,
+      entry_date: entry.entry_date,
+      notes: entry.notes
+    })
+    .eq('id', id)
+    .eq('type', 'varavu')
+    .select('id, type, title, category, amount, entry_date, notes, created_at')
+    .single();
+  if (error) {
+    console.error('[income] updateIncomeEntry failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+    throw error;
+  }
+  return data as IncomeEntryDb;
+}
+
 export async function deleteIncomeEntry(id: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not initialized.');
   const { error } = await supabase
