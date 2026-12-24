@@ -53,20 +53,20 @@ export function TempleLoader({ onFadeComplete }: TempleLoaderProps) {
       className={`temple-loader-overlay ${isFadingOut ? 'fade-out' : ''}`}
       role="dialog"
       aria-modal="true"
-      aria-label="Loading Narayathiri Sree Bagavathi Temple"
+      aria-label="Loading Nerayathiri Sree Bagavathi Temple"
     >
       <div className="temple-loader-container">
         <div className="temple-loader-logo-wrapper">
           <img 
             src="/temple-logo.png" 
-            alt="Narayathiri Sree Bagavathi Temple Logo" 
+            alt="Nerayathiri Sree Bagavathi Temple Logo" 
             className="temple-loader-logo"
           />
         </div>
         
         <p className="temple-loader-malayalam">അമ്മേ നാരായണ</p>
         
-        <h1 className="temple-loader-title">Narayathiri Sree Bagavathi Temple</h1>
+        <h1 className="temple-loader-title">Nerayathiri Sree Bagavathi Temple</h1>
         
         <p className="temple-loader-location">Kodikuthiparamba</p>
         

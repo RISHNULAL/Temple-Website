@@ -4,13 +4,14 @@ import {TempleLoader} from './components/TempleLoader';
 import {TempleHelpline} from './components/TempleHelpline';
 import {ArrowRight,CalendarDays,ChevronRight,Clock3,Image,Images,MapPin,Menu,Phone,Route as RouteIcon,ScrollText,X} from 'lucide-react';
 import {BookingPage,CalendarPage,Dashboard,GalleryPage,InfoPage,LoginPage} from './pages';
+import {FinancePage} from './pages/FinancePage';
 import {mapsUrl,supabase} from './lib/supabase';
 import {aboutParagraphsEn, aboutParagraphsMl} from './data';
 
 const templeLocation = {
   name: "Nerayathiri Sree Bhagavathi Kshethram",
   address: "Kodikuthiparamba, Kozhikode, Kerala, India",
-  googleMapsUrl: "https://maps.app.goo.gl/h6bGsnQQtzMYCd2x7"
+  googleMapsUrl: "https://maps.app.goo.gl/SPbUJhadRTi69w4X7"
 };
 
 const nav=[['/','Home'],['/about','About'],['/pooja','Pooja'],['/ulsavam','Ulsavam'],['/calendar','Calendar'],['/how-to-reach','How To Reach'],['/gallery','Gallery'],['/booking','Booking'],['/helpline','Help Line']];
@@ -22,8 +23,8 @@ function Header(){
   return (
     <header>
       <NavLink className="brand" to="/">
-        <img src="/temple-logo.png" alt="Narayathiri Sree Bagavathi Temple emblem"/>
-        <span><b>Narayathiri Sree<br/>Bagavathi Temple</b><i>Kodikuthiparamba</i></span>
+        <img src="/temple-logo.png" alt="Nerayathiri Sree Bagavathi Temple emblem"/>
+        <span><b>Nerayathiri Sree<br/>Bagavathi Temple</b><i>Kodikuthiparamba</i></span>
       </NavLink>
       <nav className={open?'open':''}>
         {nav.map(([to,label])=><NavLink key={to} to={to}>{label}</NavLink>)}
@@ -41,7 +42,7 @@ function Footer(){
     <footer>
       <div className="footer-brand">
         <img src="/temple-logo.png" alt="Temple emblem"/>
-        <p>Narayathiri Sree Bagavathi Temple<br/><small>Kodikuthiparamba</small></p>
+        <p>Nerayathiri Sree Bagavathi Temple<br/><small>Kodikuthiparamba</small></p>
       </div>
       <div>
         <h4>Quick links</h4>
@@ -52,7 +53,7 @@ function Footer(){
         <p className="ml font-malayalam">അമ്മ നാരായണ<br/>ദേവി നാരായണ<br/>ലക്ഷ്മി നാരായണ<br/>ഭദ്ര നാരായണ</p>
       </div>
       <div className="copyright-container">
-        <small className="copyright">© {new Date().getFullYear()} Narayathiri Sree Bagavathi Temple. All rights reserved.</small>
+        <small className="copyright">© {new Date().getFullYear()} Nerayathiri Sree Bagavathi Temple. All rights reserved.</small>
         
         <div className="dev-credit">
           <span className="dev-credit-label">PROGRAMMED BY</span>
@@ -208,7 +209,7 @@ function Home(){
       <section className="hero">
         <div>
           <p className="eyebrow ml">॥ അമ്മേ നാരായണ ദേവി നാരായണ ॥</p>
-          <h1>Narayathiri Sree<br/><em>Bagavathi Temple</em></h1>
+          <h1>Nerayathiri Sree<br/><em>Bagavathi Temple</em></h1>
           <p className="location">Kodikuthiparamba</p>
           <p className="lede">A sacred place of devotion, tradition and divine blessings, where devotees gather to offer prayers and seek the blessings of Sree Kurumba Bhagavathi.</p>
           <div className="actions">
@@ -217,7 +218,7 @@ function Home(){
           </div>
         </div>
         <div className="hero-logo">
-          <img src="/temple-logo.png" alt="Narayathiri Sree Bagavathi Temple deity emblem"/>
+          <img src="/temple-logo.png" alt="Nerayathiri Sree Bagavathi Temple deity emblem"/>
         </div>
       </section>
 
@@ -237,7 +238,7 @@ function Home(){
               {language === 'ml' ? (
                 <>ധീര ചേകവന്മാരുടെ ഐതീഹ്യമുറങ്ങുന്ന<br/>നെരത്തിരി ശ്രീഭഗവതി ക്ഷേത്രം</>
               ) : (
-                <>Nerathiri Sree Bhagavathi Temple,<br/>Where the Legend of Brave Chekavars Sleeps</>
+                <>Nerayathiri Sree Bhagavathi Temple,<br/>Where the Legend of Brave Chekavars Sleeps</>
               )}
             </h2>
           </div>
@@ -418,9 +419,10 @@ function Layout(){
           <Route path="/dashboard" element={<Navigate to="/admin/dashboard" replace/>}/>
           <Route path="/admin/login" element={<LoginPage/>}/>
           <Route path="/admin/dashboard" element={<Dashboard/>}/>
+          <Route path="/finance" element={<FinancePage/>}/>
           <Route path="/about" element={<InfoPage title="About the Temple" icon={<TempleIcon/>} about/>}/>
           <Route path="/pooja" element={<InfoPage title="Pooja & Vazhipadu" icon={<ScrollText/>} pooja/>}/>
-          <Route path="/ulsavam" element={<InfoPage title="Annual Ulsavam" icon={<CalendarDays/>}/>}/>
+          <Route path="/ulsavam" element={<InfoPage title="Annual Ulsavam" icon={<CalendarDays/>} ulsavam/>}/>
           <Route path="/how-to-reach" element={<InfoPage title="How To Reach" icon={<MapPin/>} reach/>}/>
           <Route path="/helpline" element={<InfoPage title="Need Assistance?" icon={<Phone/>} contact/>}/>
           <Route path="/dos-and-donts" element={<InfoPage title="Temple Etiquette" icon={<Image/>} dos/>}/>

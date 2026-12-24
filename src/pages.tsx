@@ -56,29 +56,15 @@ import {
   deleteGalleryItem,
   type GalleryItemDb
 } from './services/gallery';
-import {
-  fetchIncomeEntries,
-  createIncomeEntry,
-  uploadIncomeReceipt,
-  getIncomeReceiptUrl,
-  type IncomeEntryDb
-} from './services/income';
-import {
-  fetchExpenseEntries,
-  createExpenseEntry,
-  uploadExpenseBill,
-  getExpenseBillUrl,
-  type ExpenseEntryDb
-} from './services/expenses';
 import { mapsUrl, supabase } from './lib/supabase';
 import { TempleHelpline } from './components/TempleHelpline';
 
-const TEMPLE_MAP_URL = "https://maps.app.goo.gl/h6bGsnQQtzMYCd2x7";
+const TEMPLE_MAP_URL = "https://maps.app.goo.gl/SPbUJhadRTi69w4X7";
 
 const Page = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <>
     <section className="page-hero">
-      <p className="eyebrow">Narayathiri Sree Bagavathi Temple</p>
+      <p className="eyebrow">Nerayathiri Sree Bagavathi Temple</p>
       <h1>{title}</h1>
     </section>
     <section className="page cream">{children}</section>
@@ -591,13 +577,13 @@ function Ulsavam({
   fade: boolean;
 }) {
   return (
-    <Page title={language === 'ml' ? 'വാർഷിക ഉത്സവം' : 'Annual Ulsavam'}>
+    <Page title={language === 'ml' ? 'വാർഷിക ഉത്സവം / താലപ്പൊലി മഹോത്സവം' : 'Annual Ulsavam — Thalappoli Mahotsavam'}>
       <div className="pooja-page-wrapper">
         <div className="about-header-wrapper" style={{ minHeight: 'auto', marginBottom: '15px', position: 'relative' }}>
           <p className={`intro ${fade ? 'lang-fade-in' : ''}`} style={{ margin: 0, paddingRight: '120px', fontSize: '14.5px' }}>
             {language === 'ml' 
-              ? 'നെരത്തിരി ഭഗവതി ക്ഷേത്രത്തിലെ പ്രധാന ഉത്സവം വിവരങ്ങൾ താഴെ നൽകുന്നു.' 
-              : 'Festival schedule, associated rituals, and online booking information are detailed below.'}
+              ? 'നെരത്തിരി ഭഗവതി ക്ഷേത്രത്തിലെ താലപ്പൊലി മഹോത്സവം: 2027 ജനുവരി 23–24 (ശനി–ഞായർ), 1202 മകരം 9–10.' 
+              : 'Thalappoli Mahotsavam festival dates: January 23–24, 2027 (Saturday–Sunday, 1202 Makaram 9–10).'}
           </p>
           <div className="about-lang-toggle" role="tablist" aria-label="Select Language" style={{ top: 0 }}>
             <button
@@ -631,13 +617,13 @@ function Ulsavam({
             <div>
               <h3 className={language === 'ml' ? 'ml' : ''} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--maroon)', fontSize: '16px', margin: '0 0 10px 0' }}>
                 <CalendarDays size={18} aria-hidden="true" style={{ color: 'var(--gold)' }} />
-                {language === 'ml' ? 'വാർഷിക ഉത്സവം' : 'Annual Ulsavam'}
+                {language === 'ml' ? 'വാർഷിക ഉത്സവം (താലപ്പൊലി മഹോത്സവം 2027)' : 'Annual Ulsavam (Thalappoli Mahotsavam 2027)'}
               </h3>
               
               <p className={language === 'ml' ? 'ml' : ''} style={{ fontSize: '13.5px', lineHeight: '1.5', margin: '0 0 12px 0', color: '#573f37' }}>
                 {language === 'ml' 
-                  ? 'വർഷത്തിലൊരിക്കൽ രണ്ടു ദിവസങ്ങളിലായി ഭക്തിനിർഭരമായ പൂജകൾ, ചടങ്ങുകൾ, എഴുന്നള്ളത്ത്, കലാപരിപാടികൾ എന്നിവയോടെ നടത്തുന്ന ക്ഷേത്രത്തിലെ പ്രധാന ഉത്സവമാണിത്.' 
-                  : 'The Annual Ulsavam is the temple\'s principal festival, conducted once each year over two days with special poojas, rituals, devotional programmes and processions.'}
+                  ? 'വർഷത്തിലൊരിക്കൽ രണ്ടു ദിവസങ്ങളിലായി (2027 ജനുവരി 23–24, ശനി–ഞായർ | 1202 മകരം 9–10) ഭക്തിനിർഭരമായ പൂജകൾ, ചടങ്ങുകൾ, എഴുന്നള്ളത്ത്, കലാപരിപാടികൾ എന്നിവയോടെ നടത്തുന്ന ക്ഷേത്രത്തിലെ പ്രധാന ഉത്സവമാണിത്.' 
+                  : 'The Annual Ulsavam (Thalappoli Mahotsavam) is the temple\'s principal festival, conducted over two days on January 23–24, 2027 (Saturday–Sunday, 1202 Makaram 9–10) with special poojas, rituals, devotional programmes and processions.'}
               </p>
             </div>
 
@@ -661,8 +647,20 @@ function Ulsavam({
               
               <div className="ulsavam-schedule-box">
                 <div className="ulsavam-schedule-row">
+                  <strong>{language === 'ml' ? 'ഉത്സവ തീയതികൾ:' : 'FESTIVAL DATES'}</strong>
+                  <span className={`time-val ${language === 'ml' ? 'ml' : ''}`}>
+                    {language === 'ml'
+                      ? '2027 ജനുവരി 23–24 (ശനി–ഞായർ) · 1202 മകരം 9–10'
+                      : 'January 23–24, 2027 (Sat–Sun) · 1202 Makaram 9–10'}
+                  </span>
+                </div>
+                <div className="ulsavam-schedule-row">
                   <strong>{language === 'ml' ? 'തുടങ്ങുന്നത്:' : 'BEGINS'}</strong>
-                  <span className="time-val">4:30 AM — {language === 'ml' ? 'ഒന്നാം ദിവസം' : 'Day 1'}</span>
+                  <span className="time-val">
+                    {language === 'ml'
+                      ? '4:30 AM — ജനുവരി 23, 2027 (ശനി, 1202 മകരം 9)'
+                      : '4:30 AM — Jan 23, 2027 (Sat, 1202 Makaram 9)'}
+                  </span>
                 </div>
                 <div className="ulsavam-schedule-row">
                   <strong>{language === 'ml' ? 'കാലാവധി:' : 'DURATION'}</strong>
@@ -670,7 +668,11 @@ function Ulsavam({
                 </div>
                 <div className="ulsavam-schedule-row">
                   <strong>{language === 'ml' ? 'സമാപിക്കുന്നത്:' : 'CONCLUDES'}</strong>
-                  <span className="time-val">10:00 AM — {language === 'ml' ? 'രണ്ടാം ദിവസം' : 'Day 2'}</span>
+                  <span className="time-val">
+                    {language === 'ml'
+                      ? '10:00 AM — ജനുവരി 24, 2027 (ഞായർ, 1202 മകരം 10)'
+                      : '10:00 AM — Jan 24, 2027 (Sun, 1202 Makaram 10)'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -963,8 +965,38 @@ export function BookingPage() {
   );
 }
 
+const fallbackCalendarEvents: CalendarEventDb[] = [
+  {
+    id: 'fallback-ulsavam-2027-day1',
+    event_date: '2027-01-23',
+    title: 'Annual Ulsavam / Thalappoli Mahotsavam — Day 1',
+    title_ml: 'വാർഷിക ഉത്സവം / താലപ്പൊലി മഹോത്സവം — ഒന്നാം ദിവസം (1202 മകരം 9)',
+    event_time: '4:30 AM onwards',
+    description: 'Saturday, January 23, 2027 (1202 Makaram 9). Special poojas, rituals, and devotional programmes.',
+    event_type: 'festival',
+    created_at: '',
+    updated_at: ''
+  },
+  {
+    id: 'fallback-ulsavam-2027-day2',
+    event_date: '2027-01-24',
+    title: 'Annual Ulsavam / Thalappoli Mahotsavam — Day 2',
+    title_ml: 'വാർഷിക ഉത്സവം / താലപ്പൊലി മഹോത്സവം — രണ്ടാം ദിവസം (1202 മകരം 10)',
+    event_time: 'Concludes at 10:00 AM',
+    description: 'Sunday, January 24, 2027 (1202 Makaram 10). Concluding festival rituals and blessings.',
+    event_type: 'festival',
+    created_at: '',
+    updated_at: ''
+  }
+];
+
+const parseEventDate = (dateStr: string) => {
+  const [y, m, day] = dateStr.split('T')[0].split('-').map(Number);
+  return { year: y, month: m - 1, day };
+};
+
 export function CalendarPage() {
-  const [d, setD] = useState(new Date(2026, 0, 1));
+  const [d, setD] = useState(new Date(2027, 0, 1));
   const [events, setEvents] = useState<CalendarEventDb[]>([]);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
@@ -977,25 +1009,27 @@ export function CalendarPage() {
       .catch(console.error);
   }, []);
 
+  const displayEvents = events.length > 0 ? events : fallbackCalendarEvents;
+
   const activeEvents = useMemo(() => {
-    return events.filter(e => {
-      const evDate = new Date(e.event_date);
-      return evDate.getFullYear() === d.getFullYear() && evDate.getMonth() === d.getMonth();
+    return displayEvents.filter(e => {
+      const ev = parseEventDate(e.event_date);
+      return ev.year === d.getFullYear() && ev.month === d.getMonth();
     });
-  }, [events, d]);
+  }, [displayEvents, d]);
 
   const eventDays = useMemo(() => {
     const set = new Set<number>();
     activeEvents.forEach(e => {
-      const day = new Date(e.event_date).getDate();
-      set.add(day);
+      const ev = parseEventDate(e.event_date);
+      set.add(ev.day);
     });
     return set;
   }, [activeEvents]);
 
   const selectedDayEvents = useMemo(() => {
     if (selectedDay === null) return [];
-    return activeEvents.filter(e => new Date(e.event_date).getDate() === selectedDay);
+    return activeEvents.filter(e => parseEventDate(e.event_date).day === selectedDay);
   }, [selectedDay, activeEvents]);
 
   useEffect(() => {
@@ -1003,7 +1037,7 @@ export function CalendarPage() {
   }, [d]);
 
   return (
-    <Page title="Temple Calendar 2026">
+    <Page title={`Temple Calendar ${d.getFullYear()}`}>
       <div className="calendar-head">
         <button onClick={() => setD(new Date(d.getFullYear(), d.getMonth() - 1, 1))}>
           <ArrowLeft />
@@ -1305,7 +1339,7 @@ export function LoginPage() {
 export function Dashboard() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [tab, setTab] = useState<'dashboard' | 'bookings' | 'vazhipadus' | 'programs' | 'calendar' | 'gallery' | 'income' | 'expenses' | 'summary'>('dashboard');
+  const [tab, setTab] = useState<'dashboard' | 'bookings' | 'vazhipadus' | 'programs' | 'calendar' | 'gallery'>('dashboard');
   const [loading, setLoading] = useState(true);
   
   const nav = useNavigate();
@@ -1316,20 +1350,13 @@ export function Dashboard() {
   const [programsList, setProgramsList] = useState<ProgramDb[]>([]);
   const [calendarEventsList, setCalendarEventsList] = useState<CalendarEventDb[]>([]);
   const [galleryItemsList, setGalleryItemsList] = useState<GalleryItemDb[]>([]);
-  
-  // Separate Income and Expenses states
-  const [incomeEntries, setIncomeEntries] = useState<IncomeEntryDb[]>([]);
-  const [expenseEntries, setExpenseEntries] = useState<ExpenseEntryDb[]>([]);
 
   // Stats state
   const [stats, setStats] = useState({
     todayBookings: 0,
     totalBookings: 0,
     pendingBookings: 0,
-    confirmedBookings: 0,
-    totalIncome: 0,
-    totalExpenses: 0,
-    balance: 0
+    confirmedBookings: 0
   });
 
   // UI action states
@@ -1358,76 +1385,82 @@ export function Dashboard() {
   const [gallFile, setGallFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  // Income form states
-  const [incName, setIncName] = useState('');
-  const [incCategory, setIncCategory] = useState('vazhipadu');
-  const [incAmount, setIncAmount] = useState('');
-  const [incDate, setIncDate] = useState(new Date().toISOString().split('T')[0]);
-  const [incDesc, setIncDesc] = useState('');
-  const [incReceipt, setIncReceipt] = useState<File | null>(null);
-  const [loggingIncome, setLoggingIncome] = useState(false);
-
-  // Expense form states
-  const [expName, setExpName] = useState('');
-  const [expCategory, setExpCategory] = useState('materials');
-  const [expAmount, setExpAmount] = useState('');
-  const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
-  const [expDesc, setExpDesc] = useState('');
-  const [expBill, setExpBill] = useState<File | null>(null);
-  const [loggingExpense, setLoggingExpense] = useState(false);
-
-  // Financial summary filters
-  const [sumMonth, setSumMonth] = useState('all');
-  const [sumYear, setSumYear] = useState('all');
-  const [sumCategory, setSumCategory] = useState('all');
-
   useEffect(() => {
+    let isMounted = true;
+
     if (!supabase) {
       setAllowed(false);
       setCheckingAuth(false);
-      nav('/admin/login');
+      nav('/admin/login', { state: { error: 'Supabase is not configured. Please check environment variables.' } });
       return;
     }
-    
-    // Check current session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!session) {
-        setAllowed(false);
-        setCheckingAuth(false);
-        nav('/admin/login');
-        return;
-      }
-      
-      const user = session.user;
-      if (user.email !== 'suryaputhran2006@gmail.com') {
-        await supabase!.auth.signOut();
-        setAllowed(false);
-        setCheckingAuth(false);
-        nav('/admin/login', { state: { error: 'Access denied. This account is not authorized to access the temple administration.' } });
-        return;
-      }
-      
-      setAllowed(true);
-      setCheckingAuth(false);
-    });
 
-    const { data: { subscription } } = supabase!.auth.onAuthStateChange(async (event, session) => {
+    const client = supabase;
+    const AUTH_TIMEOUT_MS = 10000;
+
+    const verifyAdminSession = async () => {
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Session check timed out. Please sign in again.')), AUTH_TIMEOUT_MS)
+        );
+        const result = await Promise.race([client.auth.getSession(), timeoutPromise]);
+        if (!isMounted) return;
+
+        if (result.error) {
+          setAllowed(false);
+          nav('/admin/login', { state: { error: result.error.message || 'Unable to verify session. Please sign in again.' } });
+          return;
+        }
+
+        const session = result.data.session;
+        if (!session) {
+          setAllowed(false);
+          nav('/admin/login');
+          return;
+        }
+
+        const user = session.user;
+        if (user.email?.toLowerCase() !== 'suryaputhran2006@gmail.com') {
+          await client.auth.signOut().catch(() => undefined);
+          if (!isMounted) return;
+          setAllowed(false);
+          nav('/admin/login', { state: { error: 'Access denied. This account is not authorized to access the temple administration.' } });
+          return;
+        }
+
+        setAllowed(true);
+      } catch (err) {
+        if (!isMounted) return;
+        setAllowed(false);
+        nav('/admin/login', {
+          state: { error: err instanceof Error ? err.message : 'Unable to verify credentials. Please sign in again.' }
+        });
+      } finally {
+        if (isMounted) setCheckingAuth(false);
+      }
+    };
+
+    verifyAdminSession();
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
       if (event === 'SIGNED_OUT' || !session) {
         setAllowed(false);
         nav('/admin/login');
-      } else if (session) {
-        const user = session.user;
-        if (user.email !== 'suryaputhran2006@gmail.com') {
-          await supabase!.auth.signOut();
-          setAllowed(false);
-          nav('/admin/login', { state: { error: 'Access denied. This account is not authorized to access the temple administration.' } });
-        } else {
-          setAllowed(true);
-        }
+      } else if (session.user.email?.toLowerCase() !== 'suryaputhran2006@gmail.com') {
+        // Defer signOut to avoid blocking Supabase internal auth lock
+        setTimeout(() => {
+          client.auth.signOut().catch(() => undefined);
+        }, 0);
+        setAllowed(false);
+        nav('/admin/login', { state: { error: 'Access denied. This account is not authorized to access the temple administration.' } });
+      } else {
+        setAllowed(true);
       }
     });
 
     return () => {
+      isMounted = false;
       subscription.unsubscribe();
     };
   }, [nav]);
@@ -1435,14 +1468,12 @@ export function Dashboard() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const [bookingsData, vazhiData, progData, calData, gallData, incomeData, expenseData] = await Promise.all([
+      const [bookingsData, vazhiData, progData, calData, gallData] = await Promise.all([
         fetchBookings(),
         fetchVazhipadus(true),
         fetchPrograms(true),
         fetchCalendarEvents(),
-        fetchGalleryItems(true),
-        fetchIncomeEntries(),
-        fetchExpenseEntries()
+        fetchGalleryItems(true)
       ]);
 
       setBookings(bookingsData);
@@ -1450,11 +1481,6 @@ export function Dashboard() {
       setProgramsList(progData);
       setCalendarEventsList(calData);
       setGalleryItemsList(gallData);
-      setIncomeEntries(incomeData);
-      setExpenseEntries(expenseData);
-
-      const totalInc = incomeData.reduce((sum, e) => sum + Number(e.amount), 0);
-      const totalExp = expenseData.reduce((sum, e) => sum + Number(e.amount), 0);
 
       const today = new Date().toISOString().split('T')[0];
       const todayBks = bookingsData.filter(b => b.created_at.startsWith(today)).length;
@@ -1466,10 +1492,7 @@ export function Dashboard() {
         todayBookings: todayBks,
         totalBookings: totalBks,
         pendingBookings: pendingBks,
-        confirmedBookings: confirmedBks,
-        totalIncome: totalInc,
-        totalExpenses: totalExp,
-        balance: totalInc - totalExp
+        confirmedBookings: confirmedBks
       });
     } catch (err) {
       console.error('Error loading dashboard data:', err);
@@ -1662,100 +1685,6 @@ export function Dashboard() {
     }
   };
 
-  // Income Actions
-  const handleAddIncome = async (e: FormEvent) => {
-    e.preventDefault();
-    const amt = Number(incAmount);
-    if (!incName || isNaN(amt) || amt <= 0) return alert('Please enter valid name and amount');
-
-    setLoggingIncome(true);
-    try {
-      let receiptPath = null;
-      if (incReceipt) {
-        receiptPath = await uploadIncomeReceipt(incReceipt);
-      }
-
-      await createIncomeEntry({
-        income_name: incName,
-        category: incCategory,
-        amount: amt,
-        income_date: incDate,
-        description: incDesc,
-        receipt_path: receiptPath
-      });
-
-      alert('Income logged successfully');
-      setIncName('');
-      setIncAmount('');
-      setIncDesc('');
-      setIncReceipt(null);
-      const fileInput = document.getElementById('incReceiptInput') as HTMLInputElement;
-      if (fileInput) fileInput.value = '';
-      
-      loadDashboardData();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error logging income');
-    } finally {
-      setLoggingIncome(false);
-    }
-  };
-
-  // Expense Actions
-  const handleAddExpense = async (e: FormEvent) => {
-    e.preventDefault();
-    const amt = Number(expAmount);
-    if (!expName || isNaN(amt) || amt <= 0) return alert('Please enter valid name and amount');
-
-    setLoggingExpense(true);
-    try {
-      let billPath = null;
-      if (expBill) {
-        billPath = await uploadExpenseBill(expBill);
-      }
-
-      await createExpenseEntry({
-        expense_name: expName,
-        category: expCategory,
-        amount: amt,
-        expense_date: expDate,
-        description: expDesc,
-        bill_path: billPath
-      });
-
-      alert('Expense logged successfully');
-      setExpName('');
-      setExpAmount('');
-      setExpDesc('');
-      setExpBill(null);
-      const fileInput = document.getElementById('expBillInput') as HTMLInputElement;
-      if (fileInput) fileInput.value = '';
-
-      loadDashboardData();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error logging expense');
-    } finally {
-      setLoggingExpense(false);
-    }
-  };
-
-  const handleViewReceipt = async (path: string) => {
-    try {
-      const url = await getIncomeReceiptUrl(path);
-      window.open(url, '_blank');
-    } catch (err) {
-      alert('Error fetching receipt link');
-    }
-  };
-
-  const handleViewBill = async (path: string) => {
-    try {
-      const url = await getExpenseBillUrl(path);
-      window.open(url, '_blank');
-    } catch (err) {
-      alert('Error fetching bill link');
-    }
-  };
-
   // Filters for Bookings
   const filteredBookings = useMemo(() => {
     return bookings.filter(b => {
@@ -1767,30 +1696,6 @@ export function Dashboard() {
       return matchesSearch && matchesStatus;
     });
   }, [bookings, search, statusFilter]);
-
-  // Financial filtering calculations
-  const filteredIncome = useMemo(() => {
-    return incomeEntries.filter(e => {
-      const date = new Date(e.income_date);
-      const matchesMonth = sumMonth === 'all' ? true : (date.getMonth() + 1) === Number(sumMonth);
-      const matchesYear = sumYear === 'all' ? true : date.getFullYear() === Number(sumYear);
-      const matchesCat = sumCategory === 'all' ? true : e.category === sumCategory;
-      return matchesMonth && matchesYear && matchesCat;
-    });
-  }, [incomeEntries, sumMonth, sumYear, sumCategory]);
-
-  const filteredExpenses = useMemo(() => {
-    return expenseEntries.filter(e => {
-      const date = new Date(e.expense_date);
-      const matchesMonth = sumMonth === 'all' ? true : (date.getMonth() + 1) === Number(sumMonth);
-      const matchesYear = sumYear === 'all' ? true : date.getFullYear() === Number(sumYear);
-      const matchesCat = sumCategory === 'all' ? true : e.category === sumCategory;
-      return matchesMonth && matchesYear && matchesCat;
-    });
-  }, [expenseEntries, sumMonth, sumYear, sumCategory]);
-
-  const sumTotalIncome = useMemo(() => filteredIncome.reduce((s, x) => s + Number(x.amount), 0), [filteredIncome]);
-  const sumTotalExpenses = useMemo(() => filteredExpenses.reduce((s, x) => s + Number(x.amount), 0), [filteredExpenses]);
 
   if (checkingAuth) return <Page title="Dashboard"><p style={{ textAlign: 'center', margin: '40px' }}>Verifying credentials…</p></Page>;
   
@@ -1895,15 +1800,6 @@ export function Dashboard() {
           <a className={tab === 'gallery' ? 'dash-nav-link active' : 'dash-nav-link'} onClick={() => setTab('gallery')}>
             Gallery
           </a>
-          <a className={tab === 'income' ? 'dash-nav-link active' : 'dash-nav-link'} onClick={() => setTab('income')}>
-            Temple Income
-          </a>
-          <a className={tab === 'expenses' ? 'dash-nav-link active' : 'dash-nav-link'} onClick={() => setTab('expenses')}>
-            Temple Expenses
-          </a>
-          <a className={tab === 'summary' ? 'dash-nav-link active' : 'dash-nav-link'} onClick={() => setTab('summary')}>
-            Financial Summary
-          </a>
           <button
             onClick={async () => {
               await supabase?.auth.signOut();
@@ -1940,24 +1836,12 @@ export function Dashboard() {
                       <small>Confirmed Bookings</small>
                       <strong>{stats.confirmedBookings}</strong>
                     </article>
-                    <article>
-                      <small>Total Income</small>
-                      <strong>{money(stats.totalIncome)}</strong>
-                    </article>
-                    <article>
-                      <small>Total Expenses</small>
-                      <strong>{money(stats.totalExpenses)}</strong>
-                    </article>
-                    <article style={{ border: '2px solid var(--gold)' }}>
-                      <small>Current Balance</small>
-                      <strong style={{ color: stats.balance >= 0 ? '#155724' : '#721c24' }}>{money(stats.balance)}</strong>
-                    </article>
                   </div>
                   <article className="info-card" style={{ marginTop: '20px' }}>
                     <h3>Secure Admin Dashboard</h3>
                     <p>
-                      Welcome to the Narayathiri Sree Bhagavathi Temple administration panel. Here you can manage bookings,
-                      offerings, finances, gallery media, and calendar programs. All database records are secured with
+                      Welcome to the Nerayathiri Sree Bhagavathi Temple administration panel. Here you can manage bookings,
+                      offerings, gallery media, and calendar programs. All database records are secured with
                       Row Level Security (RLS).
                     </p>
                   </article>
@@ -2443,270 +2327,6 @@ export function Dashboard() {
                       </tbody>
                     </table>
                   </div>
-                </div>
-              )}
-
-              {tab === 'income' && (
-                <div>
-                  <h3>Temple Income Ledger</h3>
-                  <form onSubmit={handleAddIncome} className="dash-form">
-                    <strong>Log Income Record</strong>
-                    <div className="form-grid">
-                      <label>
-                        Income Name
-                        <input value={incName} onChange={e => setIncName(e.target.value)} required placeholder="e.g. Festival Donation" />
-                      </label>
-                      <label>
-                        Category
-                        <select value={incCategory} onChange={e => setIncCategory(e.target.value)}>
-                          <option value="vazhipadu">Vazhipadu Collection</option>
-                          <option value="donation">Donation</option>
-                          <option value="festival">Festival Donation</option>
-                          <option value="annadanam">Annadanam Donation</option>
-                          <option value="other">Other Income</option>
-                        </select>
-                      </label>
-                      <label>
-                        Amount (₹)
-                        <input type="number" value={incAmount} onChange={e => setIncAmount(e.target.value)} required />
-                      </label>
-                      <label>
-                        Income Date
-                        <input type="date" value={incDate} onChange={e => setIncDate(e.target.value)} required />
-                      </label>
-                      <label>
-                        Upload Receipt (Optional)
-                        <input id="incReceiptInput" type="file" accept="image/*,application/pdf" onChange={e => setIncReceipt(e.target.files ? e.target.files[0] : null)} style={{ border: 'none', background: 'transparent', padding: 0 }} />
-                      </label>
-                    </div>
-                    <label>
-                      Description / Payer details
-                      <input value={incDesc} onChange={e => setIncDesc(e.target.value)} placeholder="Name of payer, context..." required />
-                    </label>
-                    <button className="button gold" disabled={loggingIncome} style={{ maxWidth: '200px' }}>
-                      <Plus /> {loggingIncome ? 'Logging…' : 'Log Income'}
-                    </button>
-                  </form>
-
-                  <h4 style={{ marginTop: '25px' }}>Logged Income Items</h4>
-                  <div className="table-wrap">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Income Source</th>
-                          <th>Category</th>
-                          <th>Description</th>
-                          <th>Amount</th>
-                          <th>Receipt File</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {incomeEntries.map(entry => (
-                          <tr key={entry.id}>
-                            <td>{new Date(entry.income_date).toLocaleDateString('en-IN')}</td>
-                            <td><strong>{entry.income_name}</strong></td>
-                            <td>{entry.category.toUpperCase()}</td>
-                            <td>{entry.description}</td>
-                            <td>{money(entry.amount)}</td>
-                            <td>
-                              {entry.receipt_path ? (
-                                <button onClick={() => handleViewReceipt(entry.receipt_path!)} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', border: 'none', background: 'none', color: 'var(--maroon)', cursor: 'pointer', fontWeight: 'bold' }}>
-                                  <FileText size={14} /> View Receipt
-                                </button>
-                              ) : (
-                                'None'
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {tab === 'expenses' && (
-                <div>
-                  <h3>Temple Expenditure Ledger</h3>
-                  <form onSubmit={handleAddExpense} className="dash-form">
-                    <strong>Log Expense Record</strong>
-                    <div className="form-grid">
-                      <label>
-                        Expense Name
-                        <input value={expName} onChange={e => setExpName(e.target.value)} required placeholder="e.g. Pooja Materials purchase" />
-                      </label>
-                      <label>
-                        Category
-                        <select value={expCategory} onChange={e => setExpCategory(e.target.value)}>
-                          <option value="flowers">Flowers</option>
-                          <option value="oil">Oil</option>
-                          <option value="electricity">Electricity</option>
-                          <option value="materials">Pooja Materials</option>
-                          <option value="cleaning">Cleaning</option>
-                          <option value="festival">Festival Decoration</option>
-                          <option value="maintenance">Maintenance</option>
-                          <option value="other">Other Expenses</option>
-                        </select>
-                      </label>
-                      <label>
-                        Amount (₹)
-                        <input type="number" value={expAmount} onChange={e => setExpAmount(e.target.value)} required />
-                      </label>
-                      <label>
-                        Expense Date
-                        <input type="date" value={expDate} onChange={e => setExpDate(e.target.value)} required />
-                      </label>
-                      <label>
-                        Upload Bill / Voucher (Optional)
-                        <input id="expBillInput" type="file" accept="image/*,application/pdf" onChange={e => setExpBill(e.target.files ? e.target.files[0] : null)} style={{ border: 'none', background: 'transparent', padding: 0 }} />
-                      </label>
-                    </div>
-                    <label>
-                      Description / Vendor details
-                      <input value={expDesc} onChange={e => setExpDesc(e.target.value)} placeholder="Vendor name, bill description..." required />
-                    </label>
-                    <button className="button gold" disabled={loggingExpense} style={{ maxWidth: '200px' }}>
-                      <Plus /> {loggingExpense ? 'Logging…' : 'Log Expense'}
-                    </button>
-                  </form>
-
-                  <h4 style={{ marginTop: '25px' }}>Logged Expense Items</h4>
-                  <div className="table-wrap">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Expense Destination</th>
-                          <th>Category</th>
-                          <th>Description</th>
-                          <th>Amount</th>
-                          <th>Invoice Bill</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {expenseEntries.map(entry => (
-                          <tr key={entry.id}>
-                            <td>{new Date(entry.expense_date).toLocaleDateString('en-IN')}</td>
-                            <td><strong>{entry.expense_name}</strong></td>
-                            <td>{entry.category.toUpperCase()}</td>
-                            <td>{entry.description}</td>
-                            <td>{money(entry.amount)}</td>
-                            <td>
-                              {entry.bill_path ? (
-                                <button onClick={() => handleViewBill(entry.bill_path!)} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', border: 'none', background: 'none', color: 'var(--maroon)', cursor: 'pointer', fontWeight: 'bold' }}>
-                                  <FileText size={14} /> View Bill
-                                </button>
-                              ) : (
-                                'None'
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {tab === 'summary' && (
-                <div>
-                  <h3>Detailed Financial Summary</h3>
-                  
-                  <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', background: '#fffdf5', border: '1px solid #d6b66d', padding: '15px', borderRadius: '4px', flexWrap: 'wrap' }}>
-                    <label style={{ flex: 1, minWidth: '150px' }}>
-                      Filter Month
-                      <select value={sumMonth} onChange={e => setSumMonth(e.target.value)}>
-                        <option value="all">All Months</option>
-                        {Array.from({ length: 12 }, (_, i) => (
-                          <option key={i} value={String(i + 1)}>
-                            {new Date(2026, i, 1).toLocaleString('en-IN', { month: 'long' })}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label style={{ flex: 1, minWidth: '150px' }}>
-                      Filter Year
-                      <select value={sumYear} onChange={e => setSumYear(e.target.value)}>
-                        <option value="all">All Years</option>
-                        <option value="2026">2026</option>
-                        <option value="2027">2027</option>
-                      </select>
-                    </label>
-                    <label style={{ flex: 1, minWidth: '150px' }}>
-                      Filter Category
-                      <select value={sumCategory} onChange={e => setSumCategory(e.target.value)}>
-                        <option value="all">All Categories</option>
-                        <optgroup label="Income Categories">
-                          <option value="vazhipadu">Vazhipadu Collection</option>
-                          <option value="donation">Donation</option>
-                          <option value="festival">Festival Donation</option>
-                          <option value="annadanam">Annadanam Donation</option>
-                        </optgroup>
-                        <optgroup label="Expense Categories">
-                          <option value="flowers">Flowers</option>
-                          <option value="oil">Oil</option>
-                          <option value="electricity">Electricity</option>
-                          <option value="materials">Pooja Materials</option>
-                          <option value="cleaning">Cleaning</option>
-                          <option value="festival">Festival Decoration</option>
-                          <option value="maintenance">Maintenance</option>
-                          <option value="other">Other Expenses</option>
-                        </optgroup>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="metrics" style={{ marginBottom: '20px' }}>
-                    <article>
-                      <small>Filtered Income</small>
-                      <strong style={{ color: '#155724' }}>{money(sumTotalIncome)}</strong>
-                    </article>
-                    <article>
-                      <small>Filtered Expenses</small>
-                      <strong style={{ color: '#721c24' }}>{money(sumTotalExpenses)}</strong>
-                    </article>
-                    <article style={{ border: '2px solid var(--gold)' }}>
-                      <small>Filtered Net Balance</small>
-                      <strong style={{ color: (sumTotalIncome - sumTotalExpenses) >= 0 ? '#155724' : '#721c24' }}>
-                        {money(sumTotalIncome - sumTotalExpenses)}
-                      </strong>
-                    </article>
-                  </div>
-
-                  <article className="info-card">
-                    <h4>Income breakdown (by filtered items)</h4>
-                    <div style={{ display: 'grid', gap: '8px', marginTop: '10px' }}>
-                      {['vazhipadu', 'donation', 'festival', 'annadanam', 'other'].map(cat => {
-                        const total = filteredIncome
-                          .filter(e => e.category === cat)
-                          .reduce((sum, e) => sum + Number(e.amount), 0);
-                        return (
-                          <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1' }}>
-                            <span>{cat.toUpperCase()}</span>
-                            <strong>{money(total)}</strong>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </article>
-
-                  <article className="info-card" style={{ marginTop: '20px' }}>
-                    <h4>Expense breakdown (by filtered items)</h4>
-                    <div style={{ display: 'grid', gap: '8px', marginTop: '10px' }}>
-                      {['flowers', 'oil', 'electricity', 'materials', 'cleaning', 'festival', 'maintenance', 'other'].map(cat => {
-                        const total = filteredExpenses
-                          .filter(e => e.category === cat)
-                          .reduce((sum, e) => sum + Number(e.amount), 0);
-                        return (
-                          <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1' }}>
-                            <span>{cat.toUpperCase()}</span>
-                            <strong>{money(total)}</strong>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </article>
                 </div>
               )}
             </>

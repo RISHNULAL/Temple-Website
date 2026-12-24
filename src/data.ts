@@ -1,7 +1,7 @@
 export type Vazhipadu={id:string; nameMl:string; nameEn:string; amount:number; programs:string[]; category: 'monthly' | 'ulsavam' | 'other'};
 export const programs=[
  {id:'monthly',name:'Monthly Pooja',description:'A monthly devotional observance. Schedule and availability are administered by the temple.'},
- {id:'ulsavam',name:'Annual Ulsavam',description:'Festival offerings. Availability may change according to the official programme.'},
+ {id:'ulsavam',name:'Annual Ulsavam',description:'Thalappoli Mahotsavam — January 23–24, 2027 (Saturday–Sunday, 1202 Makaram 9–10). Festival offerings. Availability may change according to the official programme.'},
  {id:'mandalam',name:'Mandalam 41',description:'Mandalam observance offerings.'},
  {id:'kuligan',name:'Kuligan Pooja',description:'Programme details to be added by the temple.'},
  {id:'yazham',name:'Yazham Pooja',description:'Programme details to be added by the temple.'}
@@ -51,7 +51,7 @@ export const vazhipadus:Vazhipadu[]=[
 export const money=(value:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(value);
 
 export const aboutParagraphsEn = [
-  "The Nerathiri Sree Bhagavathy Temple is a place where the goddess has been worshipped as a pedestal for centuries, as Sri Kurumba, Kalladi Kottamma, Sri Bhadrakali, as a protector and protector of the helpless, with the full manifestation of the primal power.",
+  "The Nerayathiri Sree Bhagavathy Temple is a place where the goddess has been worshipped as a pedestal for centuries, as Sri Kurumba, Kalladi Kottamma, Sri Bhadrakali, as a protector and protector of the helpless, with the full manifestation of the primal power.",
   "This is the place where the ancestors Kunjunniri Muthappan and his brother Raman Muthappan, who performed penance on one leg for fourteen years in the Kalladikodu hills, manifested the Goddess and enshrined and worshipped her in the family to protect their country and clan, reside in all their glory.",
   "The Guru Muthappans were great magicians who were renowned for their skill in martial arts and the art of flying like a falcon and creating awe in the air. They were brave warriors who received silk and bracelets from the king in recognition of their services in the battlefields, and who were masters of the extremely subtle Kallatikodan system of magical techniques.",
   "The family guru, along with Pazhanimala Subrahmanya Swamy, always stands guard to protect the children, along with the other four great family gurus.",

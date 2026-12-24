@@ -2,65 +2,79 @@ import { supabase } from '../lib/supabase';
 
 export interface IncomeEntryDb {
   id: string;
-  income_name: string;
+  type: 'varavu';
+  title: string;
   category: string;
   amount: number;
-  income_date: string;
-  description: string;
-  receipt_path: string | null;
-  created_by: string | null;
+  entry_date: string;
+  notes: string | null;
   created_at: string;
 }
+
+export type CreateIncomeInput = Omit<IncomeEntryDb, 'id' | 'type' | 'created_at'>;
 
 export async function fetchIncomeEntries(): Promise<IncomeEntryDb[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
-    .from('temple_income')
-    .select('*')
-    .order('income_date', { ascending: false })
+    .from('finance_records')
+    .select('id, type, title, category, amount, entry_date, notes, created_at')
+    .eq('type', 'varavu')
+    .order('entry_date', { ascending: false })
     .order('created_at', { ascending: false });
-  if (error) throw error;
-  return data || [];
+  if (error) {
+    console.error('[income] fetchIncomeEntries failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+    throw error;
+  }
+  return (data as IncomeEntryDb[]) || [];
 }
 
-export async function createIncomeEntry(
-  entry: Omit<IncomeEntryDb, 'id' | 'created_by' | 'created_at'>
-): Promise<IncomeEntryDb> {
+export async function createIncomeEntry(entry: CreateIncomeInput): Promise<IncomeEntryDb> {
   if (!supabase) throw new Error('Supabase client is not initialized.');
-  
-  const { data: { user } } = await supabase.auth.getUser();
   const { data, error } = await supabase
-    .from('temple_income')
-    .insert([{
-      ...entry,
-      created_by: user?.id || null
-    }])
-    .select()
+    .from('finance_records')
+    .insert([
+      {
+        type: 'varavu',
+        title: entry.title,
+        category: entry.category,
+        amount: entry.amount,
+        entry_date: entry.entry_date,
+        notes: entry.notes
+      }
+    ])
+    .select('id, type, title, category, amount, entry_date, notes, created_at')
     .single();
-  if (error) throw error;
-  return data;
+  if (error) {
+    console.error('[income] createIncomeEntry failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+    throw error;
+  }
+  return data as IncomeEntryDb;
 }
 
-export async function uploadIncomeReceipt(file: File): Promise<string> {
+export async function deleteIncomeEntry(id: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not initialized.');
-  
-  const fileExt = file.name.split('.').pop();
-  const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
-  const filePath = `${fileName}`;
-
-  const { data, error } = await supabase.storage
-    .from('income-receipts')
-    .upload(filePath, file);
-
-  if (error) throw error;
-  return filePath;
-}
-
-export async function getIncomeReceiptUrl(storagePath: string): Promise<string> {
-  if (!supabase) return '';
-  const { data, error } = await supabase.storage
-    .from('income-receipts')
-    .createSignedUrl(storagePath, 3600);
-  if (error) throw error;
-  return data.signedUrl;
+  const { error } = await supabase
+    .from('finance_records')
+    .delete()
+    .eq('id', id)
+    .eq('type', 'varavu');
+  if (error) {
+    console.error('[income] deleteIncomeEntry failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+    throw error;
+  }
 }
