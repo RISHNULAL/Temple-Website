@@ -1,0 +1,66 @@
+export const EVENT_TYPES = [
+  { value: 'ulsavam', label: 'Ulsavam', labelMl: 'ഉത്സവം' },
+  { value: 'mandalam_41', label: 'Mandalam 41', labelMl: 'മണ്ഡലം 41' },
+  { value: 'masapooja', label: 'Masapooja', labelMl: 'മാസപൂജ' },
+  { value: 'yazham_pooja', label: 'Yazham Pooja', labelMl: 'യാഴം പൂജ' },
+  { value: 'chovva_gulikan', label: 'Chovva & Gulikan Pooja', labelMl: 'ചൊവ്വ & ഗുളികൻ പൂജ' },
+  { value: 'chooroonu', label: 'Chooroonu', labelMl: 'ചോറൂണ്' },
+  { value: 'others', label: 'Others', labelMl: 'മറ്റുള്ളവ' }
+] as const;
+
+export type EventTypeValue = (typeof EVENT_TYPES)[number]['value'];
+
+export const DEFAULT_EVENT_TYPE: EventTypeValue = 'masapooja';
+
+const PRESET_KEYS = new Set<string>(EVENT_TYPES.map(e => e.value));
+
+export function normalizeEventType(value?: string | null): string {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return DEFAULT_EVENT_TYPE;
+  const lower = trimmed.toLowerCase();
+  if (PRESET_KEYS.has(lower)) return lower;
+  const customMatch = trimmed.match(/^others?\s*:\s*(.+)$/i);
+  if (customMatch) {
+    return `Others: ${customMatch[1].trim()}`;
+  }
+  return trimmed;
+}
+
+export function isPresetEventType(value?: string | null): boolean {
+  const lower = (value || '').trim().toLowerCase();
+  return PRESET_KEYS.has(lower) && lower !== 'others';
+}
+
+export function parseEventTypeForForm(value?: string | null): { eventType: string; customName: string } {
+  const normalized = normalizeEventType(value);
+  const lower = normalized.toLowerCase();
+  if (lower === 'others') return { eventType: 'others', customName: '' };
+  if (PRESET_KEYS.has(lower)) return { eventType: lower, customName: '' };
+  const customMatch = normalized.match(/^others?\s*:\s*(.+)$/i);
+  if (customMatch) return { eventType: 'others', customName: customMatch[1].trim() };
+  return { eventType: 'others', customName: normalized };
+}
+
+export function matchesEventReportFilter(entryEventType: string | null | undefined, filterType: EventTypeValue): boolean {
+  const normalized = normalizeEventType(entryEventType);
+  if (filterType === 'others') {
+    return !isPresetEventType(normalized);
+  }
+  return normalized.toLowerCase() === filterType;
+}
+
+export function getEventMeta(value?: string | null): { value: string; label: string; labelMl: string } {
+  const normalized = normalizeEventType(value);
+  const lower = normalized.toLowerCase();
+  const found = EVENT_TYPES.find(e => e.value === lower);
+  if (found) return found;
+  return {
+    value: normalized,
+    label: normalized,
+    labelMl: 'മറ്റുള്ളവ'
+  };
+}
+
+export function isSingleEventReportType(value: string): value is EventTypeValue {
+  return EVENT_TYPES.some(e => e.value === value);
+}

@@ -1,10 +1,12 @@
 import { supabase } from '../lib/supabase';
+import { DEFAULT_EVENT_TYPE, normalizeEventType } from './financeEvents';
 
 export interface ExpenseEntryDb {
   id: string;
   type: 'chelavu';
   title: string;
   category: string;
+  event_type: string;
   amount: number;
   entry_date: string;
   notes: string | null;
@@ -13,11 +15,13 @@ export interface ExpenseEntryDb {
 
 export type CreateExpenseInput = Omit<ExpenseEntryDb, 'id' | 'type' | 'created_at'>;
 
+const EXPENSE_COLUMNS = 'id, type, title, category, event_type, amount, entry_date, notes, created_at';
+
 export async function fetchExpenseEntries(): Promise<ExpenseEntryDb[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('finance_records')
-    .select('id, type, title, category, amount, entry_date, notes, created_at')
+    .select(EXPENSE_COLUMNS)
     .eq('type', 'chelavu')
     .order('entry_date', { ascending: false })
     .order('created_at', { ascending: false });
@@ -30,7 +34,10 @@ export async function fetchExpenseEntries(): Promise<ExpenseEntryDb[]> {
     });
     throw error;
   }
-  return (data as ExpenseEntryDb[]) || [];
+  return ((data as ExpenseEntryDb[]) || []).map(row => ({
+    ...row,
+    event_type: normalizeEventType(row.event_type)
+  }));
 }
 
 export async function createExpenseEntry(entry: CreateExpenseInput): Promise<ExpenseEntryDb> {
@@ -42,12 +49,13 @@ export async function createExpenseEntry(entry: CreateExpenseInput): Promise<Exp
         type: 'chelavu',
         title: entry.title,
         category: entry.category,
+        event_type: entry.event_type || DEFAULT_EVENT_TYPE,
         amount: entry.amount,
         entry_date: entry.entry_date,
         notes: entry.notes
       }
     ])
-    .select('id, type, title, category, amount, entry_date, notes, created_at')
+    .select(EXPENSE_COLUMNS)
     .single();
   if (error) {
     console.error('[expenses] createExpenseEntry failed:', {
@@ -58,7 +66,8 @@ export async function createExpenseEntry(entry: CreateExpenseInput): Promise<Exp
     });
     throw error;
   }
-  return data as ExpenseEntryDb;
+  const row = data as ExpenseEntryDb;
+  return { ...row, event_type: normalizeEventType(row.event_type) };
 }
 
 export async function updateExpenseEntry(id: string, entry: CreateExpenseInput): Promise<ExpenseEntryDb> {
@@ -68,13 +77,14 @@ export async function updateExpenseEntry(id: string, entry: CreateExpenseInput):
     .update({
       title: entry.title,
       category: entry.category,
+      event_type: entry.event_type || DEFAULT_EVENT_TYPE,
       amount: entry.amount,
       entry_date: entry.entry_date,
       notes: entry.notes
     })
     .eq('id', id)
     .eq('type', 'chelavu')
-    .select('id, type, title, category, amount, entry_date, notes, created_at')
+    .select(EXPENSE_COLUMNS)
     .single();
   if (error) {
     console.error('[expenses] updateExpenseEntry failed:', {
@@ -85,7 +95,8 @@ export async function updateExpenseEntry(id: string, entry: CreateExpenseInput):
     });
     throw error;
   }
-  return data as ExpenseEntryDb;
+  const row = data as ExpenseEntryDb;
+  return { ...row, event_type: normalizeEventType(row.event_type) };
 }
 
 export async function deleteExpenseEntry(id: string): Promise<void> {

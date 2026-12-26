@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  Download,
   FileText,
   Home,
   Lock,
@@ -12,6 +11,7 @@ import {
   PieChart,
   Plus,
   Printer,
+  SlidersHorizontal,
   Trash2,
   X
 } from 'lucide-react';
@@ -31,6 +31,16 @@ import {
   updateExpenseEntry,
   type ExpenseEntryDb
 } from '../services/expenses';
+import {
+  DEFAULT_EVENT_TYPE,
+  EVENT_TYPES,
+  getEventMeta,
+  isSingleEventReportType,
+  matchesEventReportFilter,
+  normalizeEventType,
+  parseEventTypeForForm,
+  type EventTypeValue
+} from '../services/financeEvents';
 
 // Authorized email allowlist (no passwords are ever stored in frontend code).
 const ALLOWED_FINANCE_EMAILS = ['suryaputhran2006@gmail.com'];
@@ -50,6 +60,10 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'flowers', label: 'Flowers', labelMl: 'പൂക്കൾ' },
   { value: 'oil', label: 'Oil / Ghee', labelMl: 'എണ്ണ / നെയ്യ്' },
   { value: 'materials', label: 'Pooja Materials', labelMl: 'പൂജാ സാധനങ്ങൾ' },
+  { value: 'kitchen', label: 'Kitchen', labelMl: 'അടുക്കള' },
+  { value: 'annadanam', label: 'Annadanam', labelMl: 'അന്നദാനം' },
+  { value: 'vegetables', label: 'Vegetables', labelMl: 'പച്ചക്കറി' },
+  { value: 'snacks', label: 'Snacks', labelMl: 'ലഘുഭക്ഷണം / പലഹാരം' },
   { value: 'electricity', label: 'Electricity', labelMl: 'വൈദ്യുതി' },
   { value: 'cleaning', label: 'Cleaning', labelMl: 'ശുചീകരണം' },
   { value: 'festival', label: 'Festival Expense', labelMl: 'ഉത്സവ ചെലവ്' },
@@ -58,7 +72,7 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
 ];
 
 type PaymentMode = 'Cash' | 'GPay' | 'Other';
-type ReportType = 'weekly' | 'monthly' | 'annual';
+type ReportType = 'monthly' | 'annual' | EventTypeValue;
 
 function isEmailAuthorized(email?: string | null): boolean {
   if (!email) return false;
@@ -83,17 +97,85 @@ function formatDateDisplay(dateStr: string): string {
   return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
 }
 
+function parseIncomeCategoryForForm(raw?: string | null): { category: string; customName: string } {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { category: 'pooja', customName: '' };
+  const lower = trimmed.toLowerCase();
+  const match = INCOME_CATEGORIES.find(
+    c => c.value.toLowerCase() === lower || c.label.toLowerCase() === lower
+  );
+  if (match && match.value !== 'other') {
+    return { category: match.value, customName: '' };
+  }
+  if (lower === 'other' || lower === 'others' || lower === 'other income') {
+    return { category: 'other', customName: '' };
+  }
+  const customMatch = trimmed.match(/^others?\s*:\s*(.+)$/i);
+  return { category: 'other', customName: customMatch ? customMatch[1].trim() : trimmed };
+}
+
 function getIncomeCategoryShort(value: string): string {
-  return INCOME_CATEGORIES.find(c => c.value === value)?.label ?? value.toUpperCase();
+  const trimmed = (value || '').trim();
+  if (!trimmed) return '—';
+  const match = INCOME_CATEGORIES.find(
+    c => c.value.toLowerCase() === trimmed.toLowerCase() || c.label.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (match) return match.label;
+  return trimmed;
 }
 
 function getIncomeCategoryLabel(value: string): string {
   const match = INCOME_CATEGORIES.find(c => c.value === value);
-  return match ? `${match.label} (${match.labelMl})` : value.toUpperCase();
+  return match ? `${match.label} (${match.labelMl})` : value;
+}
+
+function parseExpenseCategories(raw?: string | null): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  raw
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean)
+    .forEach(token => {
+      const lower = token.toLowerCase();
+      const match = EXPENSE_CATEGORIES.find(
+        c => c.label.toLowerCase() === lower || c.value.toLowerCase() === lower
+      );
+      const label = match ? match.label : token;
+      if (!seen.has(label.toLowerCase())) {
+        seen.add(label.toLowerCase());
+        result.push(label);
+      }
+    });
+  return result;
+}
+
+function parseExpenseCategoriesForForm(raw?: string | null): { categories: string[]; customName: string } {
+  const tokens = parseExpenseCategories(raw);
+  const presets = new Set<string>();
+  const customParts: string[] = [];
+
+  tokens.forEach(token => {
+    const match = EXPENSE_CATEGORIES.find(c => c.label.toLowerCase() === token.toLowerCase());
+    if (match) {
+      presets.add(match.label);
+    } else {
+      presets.add('Other Expenses');
+      const customMatch = token.match(/^others?\s*:\s*(.+)$/i);
+      customParts.push(customMatch ? customMatch[1].trim() : token);
+    }
+  });
+
+  return {
+    categories: Array.from(presets),
+    customName: customParts.join(', ')
+  };
 }
 
 function getExpenseCategoryShort(value: string): string {
-  return EXPENSE_CATEGORIES.find(c => c.value === value)?.label ?? value.toUpperCase();
+  const parsed = parseExpenseCategories(value);
+  return parsed.length > 0 ? parsed.join(' · ') : value;
 }
 
 function getExpenseCategoryLabel(value: string): string {
@@ -436,6 +518,9 @@ export function FinancePage() {
   const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
   const [incTitle, setIncTitle] = useState('');
   const [incCategory, setIncCategory] = useState('pooja');
+  const [incCustomCategory, setIncCustomCategory] = useState('');
+  const [incEventType, setIncEventType] = useState<string>(DEFAULT_EVENT_TYPE);
+  const [incCustomEvent, setIncCustomEvent] = useState('');
   const [incPaymentMode, setIncPaymentMode] = useState<PaymentMode>('Cash');
   const [incAmount, setIncAmount] = useState('');
   const [incDate, setIncDate] = useState(getTodayIso());
@@ -445,16 +530,71 @@ export function FinancePage() {
   // Chelavu (Expense) form & edit state
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expTitle, setExpTitle] = useState('');
-  const [expCategory, setExpCategory] = useState('materials');
+  const [expCategories, setExpCategories] = useState<string[]>([]);
+  const [expCatPicker, setExpCatPicker] = useState<string>('');
+  const [expEventType, setExpEventType] = useState<string>(DEFAULT_EVENT_TYPE);
+  const [expCustomEvent, setExpCustomEvent] = useState('');
   const [expAmount, setExpAmount] = useState('');
   const [expDate, setExpDate] = useState(getTodayIso());
   const [expNotes, setExpNotes] = useState('');
   const [savingExpense, setSavingExpense] = useState(false);
 
+  const availableExpenseOptions = useMemo(
+    () => EXPENSE_CATEGORIES.filter(c => !expCategories.includes(c.label)),
+    [expCategories]
+  );
+
+  const handleAddExpenseCategory = () => {
+    if (!expCatPicker) {
+      showToast('error', 'Please pick a category from the dropdown first.');
+      return;
+    }
+    if (!expCategories.includes(expCatPicker)) {
+      setExpCategories(prev => [...prev, expCatPicker]);
+    }
+    setExpCatPicker('');
+  };
+
+  const handleRemoveExpenseCategory = (tagToRemove: string) => {
+    setExpCategories(prev => prev.filter(item => item !== tagToRemove));
+  };
+
+  // Report customization state
+  const DEFAULT_VARAVU_COLS = {
+    date: true,
+    name: true,
+    event: true,
+    category: true,
+    mode: true,
+    notes: true,
+    amount: true
+  };
+  const DEFAULT_CHELAVU_COLS = {
+    date: true,
+    payee: true,
+    event: true,
+    category: true,
+    notes: true,
+    amount: true
+  };
+  const [showPrintCustomize, setShowPrintCustomize] = useState(false);
+  const [printVaravuCols, setPrintVaravuCols] = useState(DEFAULT_VARAVU_COLS);
+  const [printChelavuCols, setPrintChelavuCols] = useState(DEFAULT_CHELAVU_COLS);
+  const [printShowMalayalam, setPrintShowMalayalam] = useState(true);
+  const [printShowSignatures, setPrintShowSignatures] = useState(true);
+  const [printCompact, setPrintCompact] = useState(true);
+
+  const resetPrintCustomization = () => {
+    setPrintVaravuCols(DEFAULT_VARAVU_COLS);
+    setPrintChelavuCols(DEFAULT_CHELAVU_COLS);
+    setPrintShowMalayalam(true);
+    setPrintShowSignatures(true);
+    setPrintCompact(true);
+  };
+
   // Report state
   const [reportType, setReportType] = useState<ReportType>('monthly');
-  const [reportWeekAnchor, setReportWeekAnchor] = useState(getTodayIso());
-  const [reportMonth, setReportMonth] = useState<number>(now.getMonth() + 1);
+  const [reportMonth, setReportMonth] = useState<number>(now.getMonth() + 1); // 0 = All Months (for single-event reports)
   const [reportYear, setReportYear] = useState<number>(now.getFullYear());
 
   const showToast = (type: 'success' | 'error', text: string) => {
@@ -566,6 +706,9 @@ export function FinancePage() {
     setEditingIncomeId(null);
     setIncTitle('');
     setIncCategory('pooja');
+    setIncCustomCategory('');
+    setIncEventType(DEFAULT_EVENT_TYPE);
+    setIncCustomEvent('');
     setIncPaymentMode('Cash');
     setIncAmount('');
     setIncDate(getTodayIso());
@@ -575,7 +718,10 @@ export function FinancePage() {
   const resetExpenseForm = () => {
     setEditingExpenseId(null);
     setExpTitle('');
-    setExpCategory('materials');
+    setExpCategories([]);
+    setExpCatPicker('');
+    setExpEventType(DEFAULT_EVENT_TYPE);
+    setExpCustomEvent('');
     setExpAmount('');
     setExpDate(getTodayIso());
     setExpNotes('');
@@ -583,9 +729,14 @@ export function FinancePage() {
 
   const handleStartEditIncome = (entry: IncomeEntryDb) => {
     const { mode, cleanNotes } = parsePaymentModeFromNotes(entry.notes);
+    const parsedEv = parseEventTypeForForm(entry.event_type);
+    const parsedCat = parseIncomeCategoryForForm(entry.category);
     setEditingIncomeId(entry.id);
     setIncTitle(entry.title);
-    setIncCategory(entry.category);
+    setIncCategory(parsedCat.category);
+    setIncCustomCategory(parsedCat.customName);
+    setIncEventType(parsedEv.eventType);
+    setIncCustomEvent(parsedEv.customName);
     setIncPaymentMode(mode);
     setIncAmount(String(entry.amount));
     setIncDate(entry.entry_date.split('T')[0]);
@@ -597,9 +748,13 @@ export function FinancePage() {
   };
 
   const handleStartEditExpense = (entry: ExpenseEntryDb) => {
+    const parsedEv = parseEventTypeForForm(entry.event_type);
     setEditingExpenseId(entry.id);
     setExpTitle(entry.title);
-    setExpCategory(entry.category);
+    setExpCategories(parseExpenseCategories(entry.category));
+    setExpCatPicker('');
+    setExpEventType(parsedEv.eventType);
+    setExpCustomEvent(parsedEv.customName);
     setExpAmount(String(entry.amount));
     setExpDate(entry.entry_date.split('T')[0]);
     setExpNotes(entry.notes || '');
@@ -675,11 +830,24 @@ export function FinancePage() {
       return;
     }
 
+    if (incEventType === 'others' && !incCustomEvent.trim()) {
+      showToast('error', 'Please enter a custom event name.');
+      return;
+    }
+    if (incCategory === 'other' && !incCustomCategory.trim()) {
+      showToast('error', 'Please enter a custom category name.');
+      return;
+    }
+
     setSavingIncome(true);
     try {
+      const finalEventType = incEventType === 'others' ? `Others: ${incCustomEvent.trim()}` : incEventType;
+      const finalCategory = incCategory === 'other' ? `Other: ${incCustomCategory.trim()}` : incCategory;
+
       const payload = {
         title: incTitle.trim(),
-        category: incCategory,
+        category: finalCategory,
+        event_type: finalEventType,
         amount: amt,
         entry_date: incDate,
         notes: buildIncomeNotes(incPaymentMode, incNotes)
@@ -694,6 +862,8 @@ export function FinancePage() {
         setIncTitle('');
         setIncAmount('');
         setIncNotes('');
+        if (incEventType === 'others') setIncCustomEvent('');
+        if (incCategory === 'other') setIncCustomCategory('');
         showToast('success', 'വരവ് (Varavu) entry added successfully.');
       }
 
@@ -708,16 +878,35 @@ export function FinancePage() {
   const handleSubmitExpense = async (e: FormEvent) => {
     e.preventDefault();
     const amt = Number(expAmount);
-    if (!expTitle.trim() || !Number.isFinite(amt) || amt <= 0) {
-      showToast('error', 'Please enter a valid payee/item name and amount.');
+    if (!Number.isFinite(amt) || amt <= 0) {
+      showToast('error', 'Please enter a valid amount.');
+      return;
+    }
+
+    if (expEventType === 'others' && !expCustomEvent.trim()) {
+      showToast('error', 'Please enter a custom event name.');
+      return;
+    }
+
+    // Forgiving submit: auto-include whatever is currently picked in the dropdown
+    const finalCategories = [...expCategories];
+    if (expCatPicker && !finalCategories.includes(expCatPicker)) {
+      finalCategories.push(expCatPicker);
+    }
+
+    if (finalCategories.length === 0) {
+      showToast('error', 'Please select at least one expense category.');
       return;
     }
 
     setSavingExpense(true);
     try {
+      const finalEventType = expEventType === 'others' ? `Others: ${expCustomEvent.trim()}` : expEventType;
+
       const payload = {
         title: expTitle.trim(),
-        category: expCategory,
+        category: finalCategories.join(', '),
+        event_type: finalEventType,
         amount: amt,
         entry_date: expDate,
         notes: expNotes.trim() || null
@@ -732,6 +921,9 @@ export function FinancePage() {
         setExpTitle('');
         setExpAmount('');
         setExpNotes('');
+        setExpCatPicker('');
+        setExpCategories([]);
+        if (expEventType === 'others') setExpCustomEvent('');
         showToast('success', 'ചെലവ് (Chelavu) entry added successfully.');
       }
 
@@ -756,7 +948,8 @@ export function FinancePage() {
   };
 
   const handleDeleteExpense = async (entry: ExpenseEntryDb) => {
-    if (!confirm(`Delete ചെലവ് (Chelavu) entry for "${entry.title}" (${money(entry.amount)})?`)) return;
+    const label = entry.title.trim() ? `"${entry.title.trim()}"` : `"${getExpenseCategoryShort(entry.category)}"`;
+    if (!confirm(`Delete ചെലവ് (Chelavu) entry for ${label} (${money(entry.amount)})?`)) return;
     try {
       await deleteExpenseEntry(entry.id);
       if (editingExpenseId === entry.id) resetExpenseForm();
@@ -821,45 +1014,65 @@ export function FinancePage() {
   );
   const monthlyBalance = monthlyVaravu - monthlyChelavu;
 
-  // Filtered ledger tables
+  // Filtered ledger tables (includes event type EN/ML search)
   const filteredIncomeList = useMemo(() => {
     const q = incomeSearch.trim().toLowerCase();
     if (!q) return incomeEntries;
-    return incomeEntries.filter(
-      e =>
+    return incomeEntries.filter(e => {
+      const ev = getEventMeta(e.event_type);
+      return (
         e.title.toLowerCase().includes(q) ||
         e.category.toLowerCase().includes(q) ||
-        (e.notes || '').toLowerCase().includes(q)
-    );
+        (e.notes || '').toLowerCase().includes(q) ||
+        ev.value.toLowerCase().includes(q) ||
+        ev.label.toLowerCase().includes(q) ||
+        ev.labelMl.toLowerCase().includes(q)
+      );
+    });
   }, [incomeEntries, incomeSearch]);
 
   const filteredExpenseList = useMemo(() => {
     const q = expenseSearch.trim().toLowerCase();
     if (!q) return expenseEntries;
-    return expenseEntries.filter(
-      e =>
+    return expenseEntries.filter(e => {
+      const ev = getEventMeta(e.event_type);
+      const parsedCats = parseExpenseCategories(e.category);
+      const catMlMatches = parsedCats.some(label => {
+        const meta = EXPENSE_CATEGORIES.find(c => c.label === label);
+        return meta ? meta.labelMl.toLowerCase().includes(q) : false;
+      });
+      return (
         e.title.toLowerCase().includes(q) ||
         e.category.toLowerCase().includes(q) ||
-        (e.notes || '').toLowerCase().includes(q)
-    );
+        catMlMatches ||
+        (e.notes || '').toLowerCase().includes(q) ||
+        ev.value.toLowerCase().includes(q) ||
+        ev.label.toLowerCase().includes(q) ||
+        ev.labelMl.toLowerCase().includes(q)
+      );
+    });
   }, [expenseEntries, expenseSearch]);
 
-  // Report period & rows
+  // Report period & event filtering
+  const isSingleEvent = isSingleEventReportType(reportType);
+  const effectiveMonth = reportType === 'annual' ? 0 : reportMonth;
+
   const reportBounds = useMemo(() => {
-    if (reportType === 'weekly') return getWeekBounds(reportWeekAnchor);
-    if (reportType === 'annual') return { start: `${reportYear}-01-01`, end: `${reportYear}-12-31` };
-    return getMonthBounds(reportYear, reportMonth);
-  }, [reportType, reportWeekAnchor, reportYear, reportMonth]);
+    if (effectiveMonth === 0) return { start: `${reportYear}-01-01`, end: `${reportYear}-12-31` };
+    return getMonthBounds(reportYear, effectiveMonth);
+  }, [reportYear, effectiveMonth]);
 
   const reportIncomeRows = useMemo(
     () =>
       incomeEntries
         .filter(e => {
           const d = e.entry_date.split('T')[0];
-          return d >= reportBounds.start && d <= reportBounds.end;
+          const inRange = d >= reportBounds.start && d <= reportBounds.end;
+          const matchesEvent = !isSingleEvent || matchesEventReportFilter(e.event_type, reportType);
+          return inRange && matchesEvent;
         })
         .sort((a, b) => a.entry_date.localeCompare(b.entry_date)),
-    [incomeEntries, reportBounds]
+    [incomeEntries, reportBounds, isSingleEvent, reportType]
   );
 
   const reportExpenseRows = useMemo(
@@ -867,10 +1080,12 @@ export function FinancePage() {
       expenseEntries
         .filter(e => {
           const d = e.entry_date.split('T')[0];
-          return d >= reportBounds.start && d <= reportBounds.end;
+          const inRange = d >= reportBounds.start && d <= reportBounds.end;
+          const matchesEvent = !isSingleEvent || matchesEventReportFilter(e.event_type, reportType);
+          return inRange && matchesEvent;
         })
         .sort((a, b) => a.entry_date.localeCompare(b.entry_date)),
-    [expenseEntries, reportBounds]
+    [expenseEntries, reportBounds, isSingleEvent, reportType]
   );
 
   const reportVaravuTotal = useMemo(
@@ -891,122 +1106,195 @@ export function FinancePage() {
   );
   const reportNetBalance = reportVaravuTotal - reportChelavuTotal;
 
-  const reportPeriodSubtitle =
-    reportType === 'weekly'
-      ? `Weekly Financial Report — ${formatDateDisplay(reportBounds.start)} to ${formatDateDisplay(reportBounds.end)}`
-      : reportType === 'annual'
-      ? `Annual Financial Report — ${reportYear}`
-      : `Monthly Financial Report — ${new Date(reportYear, reportMonth - 1, 1).toLocaleString('en-IN', {
+  const reportPeriodLabelText =
+    effectiveMonth === 0
+      ? String(reportYear)
+      : new Date(reportYear, effectiveMonth - 1, 1).toLocaleString('en-IN', {
           month: 'long',
           year: 'numeric'
-        })}`;
+        });
 
-  const downloadCsvReport = () => {
-    const lines: string[] = [];
-    lines.push([escapeCsvCell('Nerathiri Sree Bhagavathi Temple — Finance Report')].join(','));
-    lines.push([escapeCsvCell(reportPeriodSubtitle)].join(','));
-    lines.push('');
-
-    lines.push([escapeCsvCell('വരവ് (Varavu) — Income')].join(','));
-    lines.push(['Date', 'Name (പേര്)', 'Category', 'Mode', 'Notes', 'Amount (₹)'].map(escapeCsvCell).join(','));
-    reportIncomeRows.forEach(r => {
-      lines.push(
-        [
-          formatDateDisplay(r.entry_date),
-          r.title,
-          getIncomeCategoryShort(r.category),
-          getCompactPaymentMode(r.notes),
-          getCompactNotes(r.notes),
-          Number(r.amount).toFixed(2)
-        ]
-          .map(escapeCsvCell)
-          .join(',')
-      );
-    });
-    lines.push(['', '', '', '', escapeCsvCell('Total Varavu (ആകെ വരവ്)'), escapeCsvCell(reportVaravuTotal.toFixed(2))].join(','));
-    lines.push('');
-
-    lines.push([escapeCsvCell('ചെലവ് (Chelavu) — Expenses')].join(','));
-    lines.push(['Date', 'Payee / Item (പേര്)', 'Category', 'Notes', 'Amount (₹)'].map(escapeCsvCell).join(','));
-    reportExpenseRows.forEach(r => {
-      lines.push(
-        [
-          formatDateDisplay(r.entry_date),
-          r.title,
-          getExpenseCategoryShort(r.category),
-          getCompactNotes(r.notes),
-          Number(r.amount).toFixed(2)
-        ]
-          .map(escapeCsvCell)
-          .join(',')
-      );
-    });
-    lines.push(['', '', '', escapeCsvCell('Total Chelavu (ആകെ ചെലവ്)'), escapeCsvCell(reportChelavuTotal.toFixed(2))].join(','));
-    lines.push('');
-
-    lines.push([escapeCsvCell('Summary (സംഗ്രഹം)'), escapeCsvCell('Amount (₹)')].join(','));
-    lines.push([escapeCsvCell('Total Varavu (ആകെ വരവ്)'), escapeCsvCell(reportVaravuTotal.toFixed(2))].join(','));
-    lines.push([escapeCsvCell('Total Chelavu (ആകെ ചെലവ്)'), escapeCsvCell(reportChelavuTotal.toFixed(2))].join(','));
-    lines.push([escapeCsvCell('Net Balance (ബാക്കി തുക)'), escapeCsvCell(reportNetBalance.toFixed(2))].join(','));
-
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download =
-      reportType === 'weekly'
-        ? `nerathiri-finance-weekly-${reportBounds.start}-to-${reportBounds.end}.csv`
-        : reportType === 'annual'
-        ? `nerathiri-finance-annual-${reportYear}.csv`
-        : `nerathiri-finance-monthly-${reportYear}-${String(reportMonth).padStart(2, '0')}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
+  const reportPeriodSubtitle = useMemo(() => {
+    if (isSingleEvent) {
+      const ev = getEventMeta(reportType);
+      return `${ev.label} (${ev.labelMl}) — ${reportPeriodLabelText}`;
+    }
+    if (reportType === 'annual') {
+      return `Annual Financial Report (വാർഷിക റിപ്പോർട്ട്) — ${reportYear}`;
+    }
+    return `Monthly Financial Report (പ്രതിമാസ റിപ്പോർട്ട്) — ${reportPeriodLabelText}`;
+  }, [isSingleEvent, reportType, reportPeriodLabelText, reportYear]);
 
   const openPrintableReport = () => {
-    const win = window.open('', '_blank', 'width=880,height=1020');
+    const win = window.open('', '_blank', 'width=920,height=1020');
     if (!win) {
       showToast('error', 'Please allow pop-ups to open the printable A4 PDF report.');
       return;
     }
 
     const totalRowCount = reportIncomeRows.length + reportExpenseRows.length;
-    const isDense = totalRowCount > 24;
-    const fontSize = isDense ? '9px' : '10px';
-    const cellPad = isDense ? '2px 5px' : '3px 6px';
+    const isDense = printCompact || totalRowCount > 24;
+    const fontSize = totalRowCount > 28 ? '8.5px' : isDense ? '9.5px' : '10.2px';
+    const cellPad = totalRowCount > 28 ? '2px 4px' : isDense ? '3px 5px' : '4px 7px';
+    const ml = (text: string, cls = 'ml-sm') => (printShowMalayalam ? ` <span class="${cls}">(${escapeHtml(text)})</span>` : '');
 
-    const incomeRowsHtml =
-      reportIncomeRows.length === 0
-        ? `<tr><td colspan="5" class="empty-row">No Varavu records for this period (വരവ് രേഖപ്പെടുത്തിയിട്ടില്ല)</td></tr>`
-        : reportIncomeRows
-            .map(
-              (r, i) => `
-              <tr class="${i % 2 === 1 ? 'alt' : ''}">
-                <td class="nowrap">${escapeHtml(formatDateDisplay(r.entry_date))}</td>
-                <td class="name-cell">${escapeHtml(r.title)}</td>
-                <td class="nowrap">${escapeHtml(getIncomeCategoryShort(r.category))}</td>
-                <td class="nowrap mode-cell">${escapeHtml(getCompactPaymentMode(r.notes))}</td>
-                <td class="amt pos">${escapeHtml(money(Number(r.amount)))}</td>
-              </tr>`
-            )
-            .join('');
+    type ColSpec<T> = { key: string; label: string; labelMl?: string; weight: number; align?: 'left' | 'right' | 'center'; cls?: string; render: (r: T) => string };
 
-    const expenseRowsHtml =
-      reportExpenseRows.length === 0
-        ? `<tr><td colspan="4" class="empty-row">No Chelavu records for this period (ചെലവ് രേഖപ്പെടുത്തിയിട്ടില്ല)</td></tr>`
-        : reportExpenseRows
-            .map(
-              (r, i) => `
+    const buildDynamicWidths = (cols: { weight: number }[]) => {
+      const sum = cols.reduce((s, c) => s + c.weight, 0);
+      return cols.map(c => `<col style="width: ${((c.weight / sum) * 100).toFixed(1)}%;" />`).join('');
+    };
+
+    const buildIncomeTable = (rows: IncomeEntryDb[], subtotal: number) => {
+      const allCols: ColSpec<IncomeEntryDb>[] = [
+        { key: 'date', label: 'Date', weight: 13, cls: 'nowrap', render: r => escapeHtml(formatDateDisplay(r.entry_date)) },
+        { key: 'name', label: 'Name', labelMl: 'പേര്', weight: 28, cls: 'name-cell', render: r => escapeHtml(r.title) },
+        { key: 'event', label: 'Event', labelMl: 'ചടങ്ങ്', weight: 16, cls: 'cat-cell', render: r => escapeHtml(getEventMeta(r.event_type).label) },
+        { key: 'category', label: 'Category', weight: 16, cls: 'nowrap', render: r => escapeHtml(getIncomeCategoryShort(r.category)) },
+        { key: 'mode', label: 'Mode', weight: 9, align: 'center', cls: 'nowrap mode-cell', render: r => escapeHtml(getCompactPaymentMode(r.notes)) },
+        { key: 'notes', label: 'Notes', weight: 18, cls: 'cat-cell', render: r => escapeHtml(getCompactNotes(r.notes)) },
+        { key: 'amount', label: 'Amount (₹)', weight: 13, align: 'right', cls: 'amt pos', render: r => escapeHtml(money(Number(r.amount))) }
+      ];
+
+      const activeCols = allCols.filter(col => col.key === 'amount' || printVaravuCols[col.key as keyof typeof printVaravuCols]);
+
+      const rowsHtml =
+        rows.length === 0
+          ? `<tr><td colspan="${activeCols.length}" class="empty-row">No Varavu records${ml('വരവ് രേഖപ്പെടുത്തിയിട്ടില്ല')}</td></tr>`
+          : rows
+              .map(
+                (r, i) => `
               <tr class="${i % 2 === 1 ? 'alt' : ''}">
-                <td class="nowrap">${escapeHtml(formatDateDisplay(r.entry_date))}</td>
-                <td class="name-cell">${escapeHtml(r.title)}</td>
-                <td class="nowrap">${escapeHtml(getExpenseCategoryShort(r.category))}</td>
-                <td class="amt neg">${escapeHtml(money(Number(r.amount)))}</td>
+                ${activeCols.map(c => `<td class="${c.cls || ''}" style="${c.align ? `text-align:${c.align};` : ''}">${c.render(r)}</td>`).join('')}
               </tr>`
-            )
-            .join('');
+              )
+              .join('');
+
+      return `
+        <div class="section-head">
+          <h2>Varavu — Income${ml('വരവ്')}</h2>
+          <span>${rows.length} entries</span>
+        </div>
+        <table>
+          <colgroup>${buildDynamicWidths(activeCols)}</colgroup>
+          <thead>
+            <tr>
+              ${activeCols
+                .map(c => `<th style="${c.align ? `text-align:${c.align};` : ''}">${escapeHtml(c.label)}${c.labelMl ? ml(c.labelMl, 'ml-th') : ''}</th>`)
+                .join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="total-row">
+              <td colspan="${Math.max(1, activeCols.length - 1)}" style="text-align:right;">Total Varavu${ml('ആകെ വരവ്')}</td>
+              <td class="amt pos">${escapeHtml(money(subtotal))}</td>
+            </tr>
+          </tbody>
+        </table>`;
+    };
+
+    const buildExpenseTable = (rows: ExpenseEntryDb[], subtotal: number) => {
+      const hasPayeeData = rows.some(r => (r.title || '').trim().length > 0);
+      const allCols: ColSpec<ExpenseEntryDb>[] = [
+        { key: 'date', label: 'Date', weight: 13, cls: 'nowrap', render: r => escapeHtml(formatDateDisplay(r.entry_date)) },
+        { key: 'payee', label: 'Payee / Item', labelMl: 'പേര്', weight: 28, cls: 'name-cell', render: r => escapeHtml((r.title || '').trim()) },
+        { key: 'event', label: 'Event', labelMl: 'ചടങ്ങ്', weight: 16, cls: 'cat-cell', render: r => escapeHtml(getEventMeta(r.event_type).label) },
+        { key: 'category', label: 'Category', weight: 26, cls: 'cat-cell', render: r => escapeHtml(getExpenseCategoryShort(r.category)) },
+        { key: 'notes', label: 'Notes', weight: 19, cls: 'cat-cell', render: r => escapeHtml((r.notes || '').trim() || '—') },
+        { key: 'amount', label: 'Amount (₹)', weight: 14, align: 'right', cls: 'amt neg', render: r => escapeHtml(money(Number(r.amount))) }
+      ];
+
+      const activeCols = allCols.filter(col => {
+        if (col.key === 'amount') return true;
+        if (col.key === 'payee') return printChelavuCols.payee && hasPayeeData;
+        return printChelavuCols[col.key as keyof typeof printChelavuCols];
+      });
+
+      const rowsHtml =
+        rows.length === 0
+          ? `<tr><td colspan="${activeCols.length}" class="empty-row">No Chelavu records${ml('ചെലവ് രേഖപ്പെടുത്തിയിട്ടില്ല')}</td></tr>`
+          : rows
+              .map(
+                (r, i) => `
+              <tr class="${i % 2 === 1 ? 'alt' : ''}">
+                ${activeCols.map(c => `<td class="${c.cls || ''}" style="${c.align ? `text-align:${c.align};` : ''}">${c.render(r)}</td>`).join('')}
+              </tr>`
+              )
+              .join('');
+
+      return `
+        <div class="section-head">
+          <h2>Chelavu — Expenses${ml('ചെലവ്')}</h2>
+          <span>${rows.length} entries</span>
+        </div>
+        <table>
+          <colgroup>${buildDynamicWidths(activeCols)}</colgroup>
+          <thead>
+            <tr>
+              ${activeCols
+                .map(c => `<th style="${c.align ? `text-align:${c.align};` : ''}">${escapeHtml(c.label)}${c.labelMl ? ml(c.labelMl, 'ml-th') : ''}</th>`)
+                .join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="total-row">
+              <td colspan="${Math.max(1, activeCols.length - 1)}" style="text-align:right;">Total Chelavu${ml('ആകെ ചെലവ്')}</td>
+              <td class="amt neg">${escapeHtml(money(subtotal))}</td>
+            </tr>
+          </tbody>
+        </table>`;
+    };
+
+    let bodySectionsHtml = '';
+    if (isSingleEvent) {
+      // Single event/pooja view: clean Varavu + Chelavu tables for the selected event
+      bodySectionsHtml = `
+        ${buildIncomeTable(reportIncomeRows, reportVaravuTotal)}
+        ${buildExpenseTable(reportExpenseRows, reportChelavuTotal)}
+      `;
+    } else {
+      // Total Monthly / Annual view: group event-by-event (only events with >= 1 record)
+      const knownOrder = EVENT_TYPES.map(e => e.value as string);
+      const foundKeys = new Set<string>();
+      reportIncomeRows.forEach(r => foundKeys.add(normalizeEventType(r.event_type)));
+      reportExpenseRows.forEach(r => foundKeys.add(normalizeEventType(r.event_type)));
+      const orderedKeys = [
+        ...knownOrder.filter(k => foundKeys.has(k)),
+        ...Array.from(foundKeys).filter(k => !knownOrder.includes(k))
+      ];
+
+      if (orderedKeys.length === 0) {
+        bodySectionsHtml = `<p class="empty-row" style="border:1px solid #e2d9c8;padding:14px;border-radius:4px;">No finance records found for this period <span class="ml-sm">(ഈ കാലയളവിൽ രേഖകളില്ല)</span></p>`;
+      } else {
+        bodySectionsHtml = orderedKeys
+          .map(eventKey => {
+            const meta = getEventMeta(eventKey);
+            const evInc = reportIncomeRows.filter(r => normalizeEventType(r.event_type) === eventKey);
+            const evExp = reportExpenseRows.filter(r => normalizeEventType(r.event_type) === eventKey);
+            const evIncSum = evInc.reduce((s, e) => s + Number(e.amount), 0);
+            const evExpSum = evExp.reduce((s, e) => s + Number(e.amount), 0);
+            const evBal = evIncSum - evExpSum;
+
+            return `
+              <div class="event-block">
+                <div class="event-banner">
+                  <strong>${escapeHtml(meta.label)} <span class="ml-sm">(${escapeHtml(meta.labelMl)})</span></strong>
+                  <span>${evInc.length} Varavu · ${evExp.length} Chelavu</span>
+                </div>
+                ${evInc.length > 0 ? buildIncomeTable(evInc, evIncSum) : ''}
+                ${evExp.length > 0 ? buildExpenseTable(evExp, evExpSum) : ''}
+                <div class="event-subtotal">
+                  <span>Varavu <span class="ml-sm">(വരവ്)</span>: <strong class="pos">${escapeHtml(money(evIncSum))}</strong></span>
+                  <span>Chelavu <span class="ml-sm">(ചെലവ്)</span>: <strong class="neg">${escapeHtml(money(evExpSum))}</strong></span>
+                  <span>Balance <span class="ml-sm">(ബാക്കി)</span>: <strong class="${evBal >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(evBal))}</strong></span>
+                </div>
+              </div>`;
+          })
+          .join('');
+      }
+    }
 
     const generatedOn = new Date().toLocaleString('en-IN', {
       day: '2-digit',
@@ -1022,6 +1310,14 @@ export function FinancePage() {
         : '';
 
     const logoAbsUrl = `${window.location.origin}/asset/nbk_logo.png`;
+    const headerTitleHtml = isSingleEvent
+      ? `${escapeHtml(getEventMeta(reportType).label)} <span class="ml-sub">(${escapeHtml(getEventMeta(reportType).labelMl)})</span> — ${escapeHtml(reportPeriodLabelText)}`
+      : reportType === 'annual'
+      ? `Annual Financial Report <span class="ml-sub">(വാർഷിക റിപ്പോർട്ട്)</span> — ${escapeHtml(String(reportYear))}`
+      : `Monthly Financial Report <span class="ml-sub">(പ്രതിമാസ റിപ്പോർട്ട്)</span> — ${escapeHtml(reportPeriodLabelText)}`;
+    const summaryHeading = isSingleEvent
+      ? `Event Summary <span class="ml-sm">(സംഗ്രഹം)</span>`
+      : `Grand Total <span class="ml-sm">(ആകെ തുക)</span>`;
 
     const html = `<!doctype html>
 <html lang="ml">
@@ -1032,10 +1328,7 @@ export function FinancePage() {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    @page {
-      size: A4 portrait;
-      margin: 10mm;
-    }
+    @page { size: A4 portrait; margin: 10mm; }
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
@@ -1048,197 +1341,93 @@ export function FinancePage() {
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .sheet {
-      width: 100%;
-      max-width: 190mm;
-      margin: 0 auto;
-      padding: 8px 0;
-    }
+    .sheet { width: 100%; max-width: 190mm; margin: 0 auto; padding: 8px 0; }
+    .ml-sm { font-family: 'Noto Sans Malayalam', sans-serif; font-size: 0.84em; font-weight: 500; opacity: 0.88; }
+    .ml-th { font-family: 'Noto Sans Malayalam', sans-serif; font-size: 0.82em; font-weight: 400; opacity: 0.88; }
+    .ml-sub { font-family: 'Noto Sans Malayalam', sans-serif; font-size: 0.82em; font-weight: 500; color: #7a3e28; }
     .print-bar {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-bottom: 10px;
-      padding: 8px 12px;
-      background: #faf6ef;
-      border: 1px solid #e2d9c8;
-      border-radius: 4px;
+      display: flex; justify-content: flex-end; gap: 8px;
+      margin-bottom: 10px; padding: 8px 12px;
+      background: #faf6ef; border: 1px solid #e2d9c8; border-radius: 4px;
     }
     .print-btn {
-      background: #4a1414;
-      color: #fff8e7;
-      border: none;
-      padding: 6px 14px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-      font-family: inherit;
+      background: #4a1414; color: #fff8e7; border: none;
+      padding: 6px 14px; border-radius: 4px; font-size: 11px;
+      font-weight: 600; cursor: pointer; font-family: inherit;
     }
     .report-header {
-      text-align: center;
-      padding-bottom: 7px;
-      margin-bottom: 10px;
-      border-bottom: 2px solid #4a1414;
-      box-shadow: 0 2px 0 #c89b3c;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      text-align: center; padding-bottom: 7px; margin-bottom: 10px;
+      border-bottom: 2px solid #4a1414; box-shadow: 0 2px 0 #c89b3c;
+      break-inside: avoid; page-break-inside: avoid;
     }
-    .report-header h1 {
-      margin: 0;
-      font-size: 15.5px;
-      font-weight: 700;
-      color: #4a1414;
-      letter-spacing: 0.3px;
+    .report-header h1 { margin: 0; font-size: 15.5px; font-weight: 700; color: #4a1414; letter-spacing: 0.25px; }
+    .report-header .subtitle { margin: 2px 0 1px; font-size: 11.5px; font-weight: 700; color: #6b2b18; }
+    .report-header .meta { font-size: 8.8px; color: #6d574c; }
+    .event-block { margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+    .event-banner {
+      display: flex; justify-content: space-between; align-items: baseline;
+      background: #f5ebd4; border-left: 3px solid #4a1414; border-bottom: 1px solid #c89b3c;
+      padding: 4px 8px; margin: 10px 0 4px; color: #4a1414; font-size: 11px;
+      break-inside: avoid; page-break-inside: avoid;
     }
-    .report-header .subtitle {
-      margin: 2px 0 1px;
-      font-size: 11.5px;
-      font-weight: 600;
-      color: #6b2b18;
-    }
-    .report-header .meta {
-      font-size: 9px;
-      color: #6d574c;
+    .event-banner span { font-size: 8.6px; color: #6d574c; font-weight: 500; }
+    .event-subtotal {
+      display: flex; justify-content: flex-end; gap: 16px; flex-wrap: wrap;
+      background: #faf6ef; border: 1px solid #e2d9c8; border-radius: 3px;
+      padding: 3px 8px; margin: 2px 0 6px; font-size: 9.2px; color: #4a261f;
+      font-variant-numeric: tabular-nums;
+      break-inside: avoid; page-break-inside: avoid;
     }
     .section-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin: 10px 0 3px;
-      padding-bottom: 2px;
-      border-bottom: 1px solid #c89b3c;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      display: flex; justify-content: space-between; align-items: baseline;
+      margin: 6px 0 2px; padding-bottom: 1.5px; border-bottom: 1px solid #c89b3c;
+      break-inside: avoid; page-break-inside: avoid;
     }
-    .section-head h2 {
-      margin: 0;
-      font-size: 11px;
-      font-weight: 700;
-      color: #4a1414;
-    }
-    .section-head span {
-      font-size: 9px;
-      color: #6d574c;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      margin: 0 0 6px;
-    }
-    thead {
-      display: table-header-group;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    tr {
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    th, td {
-      border: 1px solid #e2d9c8;
-      padding: ${cellPad};
-      text-align: left;
-      vertical-align: middle;
-    }
-    th {
-      background: #4a1414;
-      color: #fff8e7;
-      font-size: 9.2px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    tr.alt td {
-      background: #faf6ef;
-    }
-    .nowrap {
-      white-space: nowrap;
-    }
-    .name-cell {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .mode-cell {
-      text-align: center;
-      font-weight: 500;
-    }
-    .amt {
-      text-align: right;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-      font-weight: 600;
-    }
+    .section-head h2 { margin: 0; font-size: 10.2px; font-weight: 700; color: #4a1414; }
+    .section-head span { font-size: 8.5px; color: #6d574c; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 5px; }
+    thead { display: table-header-group; break-inside: avoid; page-break-inside: avoid; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th, td { border: 1px solid #e2d9c8; padding: ${cellPad}; text-align: left; vertical-align: middle; }
+    th { background: #4a1414; color: #fff8e7; font-size: 8.8px; font-weight: 600; white-space: nowrap; }
+    tr.alt td { background: #faf6ef; }
+    .nowrap { white-space: nowrap; }
+    .cat-cell { font-size: 0.92em; color: #4a261f; overflow: hidden; text-overflow: ellipsis; }
+    .name-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mode-cell { text-align: center; font-weight: 500; }
+    .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
     .pos { color: #165928; }
     .neg { color: #7a1c1c; }
-    .empty-row {
-      text-align: center;
-      color: #77665c;
-      padding: 6px;
-      font-style: italic;
-    }
-    /* Regular final row inside tbody prevents browsers from duplicating totals across page breaks */
+    .empty-row { text-align: center; color: #77665c; padding: 6px; font-style: italic; }
     tr.total-row td {
-      background: #f5ebd4 !important;
-      font-weight: 700;
-      border-top: 1.5px solid #c89b3c;
-      color: #4a1414;
-      font-size: ${isDense ? '9.5px' : '10.2px'};
+      background: #f5ebd4 !important; font-weight: 700;
+      border-top: 1.5px solid #c89b3c; color: #4a1414;
+      font-size: ${isDense ? '9.2px' : '9.8px'};
+    }
+    .summary-wrapper {
+      margin-top: 12px; background: #faf6ef; border: 1.5px solid #c89b3c;
+      border-radius: 4px; overflow: hidden;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+    .summary-title {
+      background: #4a1414; color: #fff8e7; text-align: center;
+      font-size: 9.8px; font-weight: 700; padding: 3px 8px; letter-spacing: 0.3px;
     }
     .summary-strip {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-top: 12px;
-      padding: 8px 10px;
-      background: #faf6ef;
-      border: 1.5px solid #c89b3c;
-      border-radius: 4px;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px 10px;
     }
-    .sum-item {
-      text-align: center;
-      padding: 2px 6px;
-      border-right: 1px solid #e2d9c8;
-    }
+    .sum-item { text-align: center; padding: 2px 6px; border-right: 1px solid #e2d9c8; }
     .sum-item:last-child { border-right: none; }
-    .sum-label {
-      display: block;
-      font-size: 8.8px;
-      color: #5c4338;
-      font-weight: 600;
-      margin-bottom: 2px;
-    }
-    .sum-val {
-      display: block;
-      font-size: 13px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
+    .sum-label { display: block; font-size: 8.6px; color: #5c4338; font-weight: 600; margin-bottom: 2px; }
+    .sum-val { display: block; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .sig-footer {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 24px;
-      margin-top: 26px;
-      padding-top: 4px;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+      margin-top: 24px; padding-top: 4px;
+      break-inside: avoid; page-break-inside: avoid;
     }
-    .sig-box {
-      text-align: center;
-      font-size: 9px;
-      color: #5c4338;
-    }
-    .sig-line {
-      border-top: 1px solid #8a7263;
-      margin-bottom: 4px;
-    }
-    @media print {
-      .print-bar { display: none !important; }
-      .sheet { padding: 0; }
-    }
+    .sig-box { text-align: center; font-size: 9px; color: #5c4338; }
+    .sig-line { border-top: 1px solid #8a7263; margin-bottom: 4px; }
+    @media print { .print-bar { display: none !important; } .sheet { padding: 0; } }
   </style>
 </head>
 <body>
@@ -1249,91 +1438,42 @@ export function FinancePage() {
 
     <div class="report-header">
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:2px;">
-        <img src="${escapeHtml(logoAbsUrl)}" alt="Nerathiri Sree Bhagavathi Temple Logo" style="width:36px;height:36px;object-fit:contain;flex-shrink:0;" />
+        <img src="${escapeHtml(logoAbsUrl)}" alt="Nerathiri Sree Bhagavathi Temple Logo" style="width:34px;height:34px;object-fit:contain;flex-shrink:0;" />
         <h1>Nerathiri Sree Bhagavathi Temple</h1>
       </div>
-      <div class="subtitle">${escapeHtml(reportPeriodSubtitle)}</div>
-      <div class="meta">Kodikuthiparamba, Kozhikode &nbsp;|&nbsp; Generated on: ${escapeHtml(generatedOn)}${cashGpayNote ? ` &nbsp;|&nbsp; ${cashGpayNote}` : ''}</div>
+      <div class="subtitle">${headerTitleHtml}</div>
+      <div class="meta">Kodikuthiparamba, Kozhikode &nbsp;|&nbsp; Generated: ${escapeHtml(generatedOn)}${cashGpayNote ? ` &nbsp;|&nbsp; ${cashGpayNote}` : ''}</div>
     </div>
 
-    <div class="section-head">
-      <h2>വരവ് (Varavu) — Income</h2>
-      <span>${reportIncomeRows.length} entries</span>
-    </div>
-    <table>
-      <colgroup>
-        <col style="width: 14%;" />
-        <col style="width: 41%;" />
-        <col style="width: 21%;" />
-        <col style="width: 10%;" />
-        <col style="width: 14%;" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>Name (പേര്)</th>
-          <th>Category</th>
-          <th style="text-align:center;">Mode</th>
-          <th style="text-align:right;">Amount (₹)</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${incomeRowsHtml}
-        <tr class="total-row">
-          <td colspan="4" style="text-align:right;">Total Varavu (ആകെ വരവ്)</td>
-          <td class="amt pos">${escapeHtml(money(reportVaravuTotal))}</td>
-        </tr>
-      </tbody>
-    </table>
+    ${bodySectionsHtml}
 
-    <div class="section-head">
-      <h2>ചെലവ് (Chelavu) — Expenses</h2>
-      <span>${reportExpenseRows.length} entries</span>
-    </div>
-    <table>
-      <colgroup>
-        <col style="width: 14%;" />
-        <col style="width: 51%;" />
-        <col style="width: 21%;" />
-        <col style="width: 14%;" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>Payee / Item (പേര്)</th>
-          <th>Category</th>
-          <th style="text-align:right;">Amount (₹)</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${expenseRowsHtml}
-        <tr class="total-row">
-          <td colspan="3" style="text-align:right;">Total Chelavu (ആകെ ചെലവ്)</td>
-          <td class="amt neg">${escapeHtml(money(reportChelavuTotal))}</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <div class="summary-strip">
-      <div class="sum-item">
-        <span class="sum-label">Total Varavu (ആകെ വരവ്)</span>
-        <span class="sum-val pos">${escapeHtml(money(reportVaravuTotal))}</span>
-      </div>
-      <div class="sum-item">
-        <span class="sum-label">Total Chelavu (ആകെ ചെലവ്)</span>
-        <span class="sum-val neg">${escapeHtml(money(reportChelavuTotal))}</span>
-      </div>
-      <div class="sum-item">
-        <span class="sum-label">Net Balance (ബാക്കി തുക)</span>
-        <span class="sum-val ${reportNetBalance >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(reportNetBalance))}</span>
+    <div class="summary-wrapper">
+      <div class="summary-title">${summaryHeading}</div>
+      <div class="summary-strip">
+        <div class="sum-item">
+          <span class="sum-label">Total Varavu <span class="ml-sm">(ആകെ വരവ്)</span></span>
+          <span class="sum-val pos">${escapeHtml(money(reportVaravuTotal))}</span>
+        </div>
+        <div class="sum-item">
+          <span class="sum-label">Total Chelavu <span class="ml-sm">(ആകെ ചെലവ്)</span></span>
+          <span class="sum-val neg">${escapeHtml(money(reportChelavuTotal))}</span>
+        </div>
+        <div class="sum-item">
+          <span class="sum-label">Net Balance <span class="ml-sm">(ബാക്കി തുക)</span></span>
+          <span class="sum-val ${reportNetBalance >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(reportNetBalance))}</span>
+        </div>
       </div>
     </div>
 
-    <div class="sig-footer">
+    ${
+      printShowSignatures
+        ? `<div class="sig-footer">
       <div class="sig-box"><div class="sig-line"></div>Prepared by</div>
       <div class="sig-box"><div class="sig-line"></div>Treasurer</div>
       <div class="sig-box"><div class="sig-line"></div>President</div>
-    </div>
+    </div>`
+        : ''
+    }
   </div>
   <script>
     window.addEventListener('load', function() {
@@ -1812,6 +1952,99 @@ export function FinancePage() {
             background: #e9eef7;
             color: #223b66;
           }
+          .fin-pill.event {
+            background: #efe5d5;
+            color: #4a1414;
+            border: 1px solid #dfd0b8;
+          }
+          .fin-ev-ml {
+            font-family: 'Noto Sans Malayalam', sans-serif;
+            font-size: 0.85em;
+            opacity: 0.78;
+          }
+          .fin-cat-picker-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+          }
+          .fin-cat-picker-row select {
+            flex: 1;
+            min-width: 0;
+          }
+          .fin-cat-add-btn {
+            flex-shrink: 0;
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 8px;
+            border: 1px solid #b0882e;
+            background: #c9a24b;
+            color: #2a0a0a;
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 700;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+          }
+          .fin-cat-add-btn:hover {
+            background: #d6b25e;
+          }
+          .fin-cat-add-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+          }
+          .fin-selected-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
+          }
+          .fin-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 8px 4px 10px;
+            border-radius: 999px;
+            background: #f5ebd4;
+            border: 1px solid #c9a24b;
+            color: #4a1414;
+            font-size: 11.5px;
+            font-weight: 600;
+            line-height: 1.2;
+          }
+          .fin-tag-remove {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border-radius: 999px;
+            border: none;
+            background: rgba(74, 20, 20, 0.12);
+            color: #4a1414;
+            font-size: 13px;
+            line-height: 1;
+            padding: 0;
+            cursor: pointer;
+          }
+          .fin-tag-remove:hover {
+            background: #4a1414;
+            color: #fff8e7;
+          }
+          .fin-cat-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            margin-bottom: 2px;
+          }
+          @media (min-width: 768px) {
+            .fin-cat-add-btn {
+              height: 42px;
+              padding: 0 16px;
+            }
+          }
           .fin-entry-notes {
             font-size: 12.5px;
             color: #5c4338;
@@ -2120,7 +2353,7 @@ export function FinancePage() {
                           <div style={{ display: 'grid', gap: '6px', marginTop: '8px', fontSize: '13px' }}>
                             {INCOME_CATEGORIES.map(c => {
                               const sum = monthlyIncome
-                                .filter(e => e.category === c.value)
+                                .filter(e => parseIncomeCategoryForForm(e.category).category === c.value)
                                 .reduce((s, e) => s + Number(e.amount), 0);
                               return (
                                 <div key={c.value} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1', paddingBottom: '3px' }}>
@@ -2136,7 +2369,7 @@ export function FinancePage() {
                           <div style={{ display: 'grid', gap: '6px', marginTop: '8px', fontSize: '13px' }}>
                             {EXPENSE_CATEGORIES.map(c => {
                               const sum = monthlyExpenses
-                                .filter(e => e.category === c.value)
+                                .filter(e => parseExpenseCategoriesForForm(e.category).categories.includes(c.label))
                                 .reduce((s, e) => s + Number(e.amount), 0);
                               return (
                                 <div key={c.value} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dotted #ead9b1', paddingBottom: '3px' }}>
@@ -2167,7 +2400,34 @@ export function FinancePage() {
                       </strong>
                       <div className="fin-form-grid">
                         <label>
-                          Devotee / Donor Name (പേര്)
+                          Event / Pooja <span className="fin-ev-ml">(ചടങ്ങ്)</span>
+                          <select
+                            value={incEventType}
+                            onChange={e => {
+                              setIncEventType(e.target.value);
+                              if (e.target.value !== 'others') setIncCustomEvent('');
+                            }}
+                          >
+                            {EVENT_TYPES.map(ev => (
+                              <option key={ev.value} value={ev.value}>
+                                {ev.label} ({ev.labelMl})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {incEventType === 'others' && (
+                          <label>
+                            Custom Event Name <span className="fin-ev-ml">(ചടങ്ങിന്റെ പേര്)</span>
+                            <input
+                              value={incCustomEvent}
+                              onChange={e => setIncCustomEvent(e.target.value)}
+                              required
+                              placeholder="e.g., Ayilya Pooja, Special Vazhipadu..."
+                            />
+                          </label>
+                        )}
+                        <label>
+                          Devotee / Donor Name <span className="fin-ev-ml">(പേര്)</span>
                           <input
                             value={incTitle}
                             onChange={e => setIncTitle(e.target.value)}
@@ -2176,8 +2436,14 @@ export function FinancePage() {
                           />
                         </label>
                         <label>
-                          Pooja / Category (വിഭാഗം)
-                          <select value={incCategory} onChange={e => setIncCategory(e.target.value)}>
+                          Pooja / Category <span className="fin-ev-ml">(വിഭാഗം)</span>
+                          <select
+                            value={incCategory}
+                            onChange={e => {
+                              setIncCategory(e.target.value);
+                              if (e.target.value !== 'other') setIncCustomCategory('');
+                            }}
+                          >
                             {INCOME_CATEGORIES.map(c => (
                               <option key={c.value} value={c.value}>
                                 {c.label} ({c.labelMl})
@@ -2185,6 +2451,17 @@ export function FinancePage() {
                             ))}
                           </select>
                         </label>
+                        {incCategory === 'other' && (
+                          <label>
+                            Custom Category Name <span className="fin-ev-ml">(വിഭാഗത്തിന്റെ പേര്)</span>
+                            <input
+                              value={incCustomCategory}
+                              onChange={e => setIncCustomCategory(e.target.value)}
+                              required
+                              placeholder="e.g., Land Lease, Auction..."
+                            />
+                          </label>
+                        )}
                         <div className="fin-pair-row">
                           <label>
                             Payment Mode
@@ -2246,7 +2523,7 @@ export function FinancePage() {
                       <h4 className="fin-ml" style={{ margin: 0 }}>വരവ് Ledger ({filteredIncomeList.length})</h4>
                       <input
                         className="fin-search"
-                        placeholder="Search name, category, notes…"
+                        placeholder="Search name, event, category, notes…"
                         value={incomeSearch}
                         onChange={e => setIncomeSearch(e.target.value)}
                       />
@@ -2259,7 +2536,7 @@ export function FinancePage() {
                           <tr>
                             <th>Date</th>
                             <th>Individual Name (പേര്)</th>
-                            <th>Category</th>
+                            <th>Event / Category</th>
                             <th>Mode / Notes</th>
                             <th style={{ textAlign: 'right' }}>Amount (₹)</th>
                             <th>Actions</th>
@@ -2271,35 +2548,43 @@ export function FinancePage() {
                               <td colSpan={6} style={{ textAlign: 'center', color: '#666' }}>No income records found.</td>
                             </tr>
                           ) : (
-                            filteredIncomeList.map(entry => (
-                              <tr key={entry.id}>
-                                <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
-                                <td><strong>{entry.title}</strong></td>
-                                <td style={{ whiteSpace: 'nowrap' }}>{getIncomeCategoryShort(entry.category)}</td>
-                                <td>{entry.notes || '—'}</td>
-                                <td style={{ textAlign: 'right', color: '#155724', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                                  {money(entry.amount)}
-                                </td>
-                                <td style={{ whiteSpace: 'nowrap' }}>
-                                  <div className="fin-action-group">
-                                    <button
-                                      type="button"
-                                      className="fin-btn-edit"
-                                      onClick={() => handleStartEditIncome(entry)}
-                                    >
-                                      <Pencil size={13} /> Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="fin-btn-delete"
-                                      onClick={() => handleDeleteIncome(entry)}
-                                    >
-                                      <Trash2 size={13} /> Delete
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
+                            filteredIncomeList.map(entry => {
+                              const ev = getEventMeta(entry.event_type);
+                              return (
+                                <tr key={entry.id}>
+                                  <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
+                                  <td><strong>{entry.title}</strong></td>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <div>{getIncomeCategoryShort(entry.category)}</div>
+                                    <span className="fin-pill event" style={{ fontSize: '10.5px', marginTop: '2px' }}>
+                                      {ev.label} <span className="fin-ev-ml">({ev.labelMl})</span>
+                                    </span>
+                                  </td>
+                                  <td>{entry.notes || '—'}</td>
+                                  <td style={{ textAlign: 'right', color: '#155724', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                    {money(entry.amount)}
+                                  </td>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <div className="fin-action-group">
+                                      <button
+                                        type="button"
+                                        className="fin-btn-edit"
+                                        onClick={() => handleStartEditIncome(entry)}
+                                      >
+                                        <Pencil size={13} /> Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="fin-btn-delete"
+                                        onClick={() => handleDeleteIncome(entry)}
+                                      >
+                                        <Trash2 size={13} /> Delete
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
                           )}
                         </tbody>
                       </table>
@@ -2315,6 +2600,7 @@ export function FinancePage() {
                         filteredIncomeList.map(entry => {
                           const mode = getCompactPaymentMode(entry.notes);
                           const shortNote = getCompactNotes(entry.notes);
+                          const ev = getEventMeta(entry.event_type);
                           return (
                             <article className="fin-entry-card" key={entry.id}>
                               <div className="fin-entry-top">
@@ -2323,6 +2609,9 @@ export function FinancePage() {
                               </div>
                               <div className="fin-entry-meta">
                                 <span className="fin-pill">{formatDateDisplay(entry.entry_date)}</span>
+                                <span className="fin-pill event">
+                                  {ev.label} <span className="fin-ev-ml">({ev.labelMl})</span>
+                                </span>
                                 <span className="fin-pill">{getIncomeCategoryShort(entry.category)}</span>
                                 {mode !== '—' && <span className="fin-pill mode">{mode}</span>}
                               </div>
@@ -2366,23 +2655,85 @@ export function FinancePage() {
                       </strong>
                       <div className="fin-form-grid">
                         <label>
-                          Payee / Item Name (പേര്)
-                          <input
-                            value={expTitle}
-                            onChange={e => setExpTitle(e.target.value)}
-                            required
-                            placeholder="e.g. Raman Flowers — Garland"
-                          />
-                        </label>
-                        <label>
-                          Category (വിഭാഗം)
-                          <select value={expCategory} onChange={e => setExpCategory(e.target.value)}>
-                            {EXPENSE_CATEGORIES.map(c => (
-                              <option key={c.value} value={c.value}>
-                                {c.label} ({c.labelMl})
+                          Event / Pooja <span className="fin-ev-ml">(ചടങ്ങ്)</span>
+                          <select
+                            value={expEventType}
+                            onChange={e => {
+                              setExpEventType(e.target.value);
+                              if (e.target.value !== 'others') setExpCustomEvent('');
+                            }}
+                          >
+                            {EVENT_TYPES.map(ev => (
+                              <option key={ev.value} value={ev.value}>
+                                {ev.label} ({ev.labelMl})
                               </option>
                             ))}
                           </select>
+                        </label>
+                        {expEventType === 'others' && (
+                          <label>
+                            Custom Event Name <span className="fin-ev-ml">(ചടങ്ങിന്റെ പേര്)</span>
+                            <input
+                              value={expCustomEvent}
+                              onChange={e => setExpCustomEvent(e.target.value)}
+                              required
+                              placeholder="e.g., Ayilya Pooja, Special Vazhipadu..."
+                            />
+                          </label>
+                        )}
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label style={{ display: 'grid', gap: '5px' }}>
+                            <span>
+                              Category <span className="fin-ev-ml">(വിഭാഗം)</span>
+                            </span>
+                            <div className="fin-cat-picker-row">
+                              <select
+                                aria-label="Choose Expense Category"
+                                value={expCatPicker}
+                                onChange={e => setExpCatPicker(e.target.value)}
+                              >
+                                <option value="">Select category…</option>
+                                {availableExpenseOptions.map(c => (
+                                  <option key={c.value} value={c.label}>
+                                    {c.label} ({c.labelMl})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="fin-cat-add-btn"
+                                onClick={handleAddExpenseCategory}
+                                disabled={!expCatPicker}
+                              >
+                                + Add
+                              </button>
+                            </div>
+                          </label>
+                          {expCategories.length > 0 && (
+                            <div className="fin-selected-tags" aria-label="Selected Expense Categories">
+                              {expCategories.map(tag => (
+                                <span key={tag} className="fin-tag">
+                                  <span>{tag}</span>
+                                  <button
+                                    type="button"
+                                    className="fin-tag-remove"
+                                    aria-label={`Remove ${tag}`}
+                                    onClick={() => handleRemoveExpenseCategory(tag)}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <label>
+                          Payee / Item Name (Optional) <span className="fin-ev-ml">(പേര്)</span>
+                          <input
+                            value={expTitle}
+                            onChange={e => setExpTitle(e.target.value)}
+                            placeholder="e.g. Raman Flowers — Garland"
+                          />
                         </label>
                         <div className="fin-pair-row">
                           <label>
@@ -2432,64 +2783,84 @@ export function FinancePage() {
                       <h4 className="fin-ml" style={{ margin: 0 }}>ചെലവ് Ledger ({filteredExpenseList.length})</h4>
                       <input
                         className="fin-search"
-                        placeholder="Search payee/item, category, notes…"
+                        placeholder="Search payee/item, event, category, notes…"
                         value={expenseSearch}
                         onChange={e => setExpenseSearch(e.target.value)}
                       />
                     </div>
 
                     {/* Desktop Table */}
-                    <div className="fin-desktop-table table-wrap">
-                      <table className="fin-table">
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Payee / Item Name (പേര്)</th>
-                            <th>Category</th>
-                            <th>Notes (വിവരങ്ങൾ)</th>
-                            <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredExpenseList.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} style={{ textAlign: 'center', color: '#666' }}>No expense records found.</td>
-                            </tr>
-                          ) : (
-                            filteredExpenseList.map(entry => (
-                              <tr key={entry.id}>
-                                <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
-                                <td><strong>{entry.title}</strong></td>
-                                <td style={{ whiteSpace: 'nowrap' }}>{getExpenseCategoryShort(entry.category)}</td>
-                                <td>{entry.notes || '—'}</td>
-                                <td style={{ textAlign: 'right', color: '#721c24', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                                  {money(entry.amount)}
-                                </td>
-                                <td style={{ whiteSpace: 'nowrap' }}>
-                                  <div className="fin-action-group">
-                                    <button
-                                      type="button"
-                                      className="fin-btn-edit"
-                                      onClick={() => handleStartEditExpense(entry)}
-                                    >
-                                      <Pencil size={13} /> Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="fin-btn-delete"
-                                      onClick={() => handleDeleteExpense(entry)}
-                                    >
-                                      <Trash2 size={13} /> Delete
-                                    </button>
-                                  </div>
-                                </td>
+                    {(() => {
+                      const hasLedgerPayee = filteredExpenseList.some(e => (e.title || '').trim().length > 0);
+                      return (
+                        <div className="fin-desktop-table table-wrap">
+                          <table className="fin-table">
+                            <thead>
+                              <tr>
+                                <th>Date</th>
+                                {hasLedgerPayee && <th>Payee / Item Name (പേര്)</th>}
+                                <th>Event / Category</th>
+                                <th>Notes (വിവരങ്ങൾ)</th>
+                                <th style={{ textAlign: 'right' }}>Amount (₹)</th>
+                                <th>Actions</th>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                            </thead>
+                            <tbody>
+                              {filteredExpenseList.length === 0 ? (
+                                <tr>
+                                  <td colSpan={hasLedgerPayee ? 6 : 5} style={{ textAlign: 'center', color: '#666' }}>No expense records found.</td>
+                                </tr>
+                              ) : (
+                                filteredExpenseList.map(entry => {
+                                  const ev = getEventMeta(entry.event_type);
+                                  const payee = (entry.title || '').trim();
+                                  return (
+                                    <tr key={entry.id}>
+                                      <td style={{ whiteSpace: 'nowrap' }}>{formatDateDisplay(entry.entry_date)}</td>
+                                      {hasLedgerPayee && <td>{payee ? <strong>{payee}</strong> : ''}</td>}
+                                      <td>
+                                        <div className="fin-cat-pills">
+                                          {parseExpenseCategories(entry.category).map(cat => (
+                                            <span key={cat} className="fin-pill" style={{ fontSize: '10.5px', padding: '1px 7px' }}>
+                                              {cat}
+                                            </span>
+                                          ))}
+                                        </div>
+                                        <span className="fin-pill event" style={{ fontSize: '10px', marginTop: '2px' }}>
+                                          {ev.label} <span className="fin-ev-ml">({ev.labelMl})</span>
+                                        </span>
+                                      </td>
+                                      <td>{entry.notes || '—'}</td>
+                                      <td style={{ textAlign: 'right', color: '#721c24', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                        {money(entry.amount)}
+                                      </td>
+                                      <td style={{ whiteSpace: 'nowrap' }}>
+                                        <div className="fin-action-group">
+                                          <button
+                                            type="button"
+                                            className="fin-btn-edit"
+                                            onClick={() => handleStartEditExpense(entry)}
+                                          >
+                                            <Pencil size={13} /> Edit
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="fin-btn-delete"
+                                            onClick={() => handleDeleteExpense(entry)}
+                                          >
+                                            <Trash2 size={13} /> Delete
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()}
 
                     {/* Mobile Cards */}
                     <div className="fin-mobile-cards">
@@ -2498,35 +2869,51 @@ export function FinancePage() {
                           No expense records found.
                         </div>
                       ) : (
-                        filteredExpenseList.map(entry => (
-                          <article className="fin-entry-card" key={entry.id}>
-                            <div className="fin-entry-top">
-                              <div className="fin-entry-name">{entry.title}</div>
-                              <div className="fin-entry-amt" style={{ color: '#721c24' }}>{money(entry.amount)}</div>
-                            </div>
-                            <div className="fin-entry-meta">
-                              <span className="fin-pill">{formatDateDisplay(entry.entry_date)}</span>
-                              <span className="fin-pill">{getExpenseCategoryShort(entry.category)}</span>
-                            </div>
-                            {entry.notes && <div className="fin-entry-notes">{entry.notes}</div>}
-                            <div className="fin-entry-actions">
-                              <button
-                                type="button"
-                                className="fin-btn-edit"
-                                onClick={() => handleStartEditExpense(entry)}
-                              >
-                                <Pencil size={14} /> Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="fin-btn-delete"
-                                onClick={() => handleDeleteExpense(entry)}
-                              >
-                                <Trash2 size={14} /> Delete
-                              </button>
-                            </div>
-                          </article>
-                        ))
+                        filteredExpenseList.map(entry => {
+                          const ev = getEventMeta(entry.event_type);
+                          const payee = (entry.title || '').trim();
+                          return (
+                            <article className="fin-entry-card" key={entry.id}>
+                              <div className="fin-entry-top">
+                                {payee ? (
+                                  <div className="fin-entry-name">{payee}</div>
+                                ) : (
+                                  <div className="fin-entry-name" style={{ fontWeight: 600, fontSize: '13px', color: '#5a3b2c' }}>
+                                    {getExpenseCategoryShort(entry.category)}
+                                  </div>
+                                )}
+                                <div className="fin-entry-amt" style={{ color: '#721c24' }}>{money(entry.amount)}</div>
+                              </div>
+                              <div className="fin-entry-meta">
+                                <span className="fin-pill">{formatDateDisplay(entry.entry_date)}</span>
+                                <span className="fin-pill event">
+                                  {ev.label} <span className="fin-ev-ml">({ev.labelMl})</span>
+                                </span>
+                                {payee &&
+                                  parseExpenseCategories(entry.category).map(cat => (
+                                    <span key={cat} className="fin-pill">{cat}</span>
+                                  ))}
+                              </div>
+                              {entry.notes && <div className="fin-entry-notes">{entry.notes}</div>}
+                              <div className="fin-entry-actions">
+                                <button
+                                  type="button"
+                                  className="fin-btn-edit"
+                                  onClick={() => handleStartEditExpense(entry)}
+                                >
+                                  <Pencil size={14} /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="fin-btn-delete"
+                                  onClick={() => handleDeleteExpense(entry)}
+                                >
+                                  <Trash2 size={14} /> Delete
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })
                       )}
                     </div>
                   </div>
@@ -2534,34 +2921,51 @@ export function FinancePage() {
 
                 {tab === 'reports' && (
                   <div>
-                    <h3 className="fin-ml" style={{ color: 'var(--maroon)', margin: '0 0 6px' }}>
-                      Download Reports (റിപ്പോർട്ട്)
+                    <h3 className="fin-ml fin-section-heading">
+                      Download Reports <span className="fin-ev-ml">(റിപ്പോർട്ട്)</span>
                     </h3>
                     <div className="fin-form">
                       <div className="fin-form-grid">
                         <label>
-                          Report Type
-                          <select value={reportType} onChange={e => setReportType(e.target.value as ReportType)}>
-                            <option value="weekly">Weekly Report (പ്രതിവാര റിപ്പോർട്ട്)</option>
-                            <option value="monthly">Monthly Report (പ്രതിമാസ റിപ്പോർട്ട്)</option>
-                            <option value="annual">Annual Report (വാർഷിക റിപ്പോർട്ട്)</option>
+                          Report Type <span className="fin-ev-ml">(റിപ്പോർട്ട് തരം)</span>
+                          <select
+                            value={reportType}
+                            onChange={e => {
+                              const next = e.target.value as ReportType;
+                              setReportType(next);
+                              if (next === 'monthly' && reportMonth === 0) {
+                                setReportMonth(now.getMonth() + 1);
+                              }
+                            }}
+                          >
+                            <optgroup label="All Events">
+                              <option value="monthly">Monthly Report (പ്രതിമാസ റിപ്പോർട്ട്)</option>
+                              <option value="annual">Annual Report (വാർഷിക റിപ്പോർട്ട്)</option>
+                            </optgroup>
+                            <optgroup label="By Event / Pooja (ചടങ്ങ്)">
+                              {EVENT_TYPES.map(ev => (
+                                <option key={ev.value} value={ev.value}>
+                                  {ev.label} ({ev.labelMl})
+                                </option>
+                              ))}
+                            </optgroup>
                           </select>
                         </label>
-                        {reportType === 'weekly' && (
+                        {reportType === 'annual' ? (
                           <label>
-                            Pick any date in the week (Mon–Sun)
-                            <input
-                              type="date"
-                              value={reportWeekAnchor}
-                              onChange={e => setReportWeekAnchor(e.target.value)}
-                            />
+                            Year
+                            <select value={reportYear} onChange={e => setReportYear(Number(e.target.value))}>
+                              {availableYears.map(y => (
+                                <option key={y} value={y}>{y}</option>
+                              ))}
+                            </select>
                           </label>
-                        )}
-                        {reportType === 'monthly' && (
-                          <>
+                        ) : (
+                          <div className="fin-pair-row">
                             <label>
                               Month
                               <select value={reportMonth} onChange={e => setReportMonth(Number(e.target.value))}>
+                                {isSingleEvent && <option value={0}>All Months</option>}
                                 {Array.from({ length: 12 }, (_, i) => (
                                   <option key={i} value={i + 1}>
                                     {new Date(2027, i, 1).toLocaleString('en-IN', { month: 'long' })}
@@ -2577,33 +2981,211 @@ export function FinancePage() {
                                 ))}
                               </select>
                             </label>
-                          </>
-                        )}
-                        {reportType === 'annual' && (
-                          <label>
-                            Year
-                            <select value={reportYear} onChange={e => setReportYear(Number(e.target.value))}>
-                              {availableYears.map(y => (
-                                <option key={y} value={y}>{y}</option>
-                              ))}
-                            </select>
-                          </label>
+                          </div>
                         )}
                       </div>
 
                       <div className="fin-report-buttons">
                         <button type="button" className="button gold" onClick={openPrintableReport}>
-                          <Printer size={16} /> Printable 1-Page A4 PDF
+                          <Printer size={16} /> Printable A4 PDF
                         </button>
-                        <button type="button" className="button outline" onClick={downloadCsvReport}>
-                          <Download size={16} /> Download CSV (Excel)
+                        <button
+                          type="button"
+                          className="button outline"
+                          aria-expanded={showPrintCustomize}
+                          onClick={() => setShowPrintCustomize(v => !v)}
+                        >
+                          <SlidersHorizontal size={16} /> Customize Print
                         </button>
                       </div>
+
+                      {showPrintCustomize && (
+                        <div
+                          style={{
+                            marginTop: '10px',
+                            padding: '12px',
+                            background: '#faf6ef',
+                            border: '1px solid #d6b66d',
+                            borderRadius: '10px',
+                            display: 'grid',
+                            gap: '12px'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
+                              Varavu Columns <span className="fin-ev-ml">(വരവ്)</span>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              {(
+                                [
+                                  ['date', 'Date'],
+                                  ['name', 'Name'],
+                                  ['event', 'Event'],
+                                  ['category', 'Category'],
+                                  ['mode', 'Payment Mode'],
+                                  ['notes', 'Notes'],
+                                  ['amount', 'Amount (Locked)']
+                                ] as const
+                              ).map(([key, label]) => {
+                                const locked = key === 'amount';
+                                const checked = locked ? true : printVaravuCols[key];
+                                return (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    disabled={locked}
+                                    aria-pressed={checked}
+                                    onClick={() =>
+                                      setPrintVaravuCols(prev => ({ ...prev, [key]: !prev[key] }))
+                                    }
+                                    style={{
+                                      padding: '5px 10px',
+                                      borderRadius: '999px',
+                                      fontSize: '11.5px',
+                                      fontWeight: checked ? 700 : 500,
+                                      border: checked ? '1px solid #b0882e' : '1px solid #d5bfa0',
+                                      background: checked ? '#c9a24b' : '#ffffff',
+                                      color: checked ? '#2a0a0a' : '#5a3b2c',
+                                      opacity: locked ? 0.8 : 1,
+                                      cursor: locked ? 'default' : 'pointer'
+                                    }}
+                                  >
+                                    {checked ? '✓ ' : ''}{label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
+                              Chelavu Columns <span className="fin-ev-ml">(ചെലവ്)</span>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              {(
+                                [
+                                  ['date', 'Date'],
+                                  ['payee', 'Payee / Item'],
+                                  ['event', 'Event'],
+                                  ['category', 'Category'],
+                                  ['notes', 'Notes'],
+                                  ['amount', 'Amount (Locked)']
+                                ] as const
+                              ).map(([key, label]) => {
+                                const locked = key === 'amount';
+                                const checked = locked ? true : printChelavuCols[key];
+                                return (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    disabled={locked}
+                                    aria-pressed={checked}
+                                    onClick={() =>
+                                      setPrintChelavuCols(prev => ({ ...prev, [key]: !prev[key] }))
+                                    }
+                                    style={{
+                                      padding: '5px 10px',
+                                      borderRadius: '999px',
+                                      fontSize: '11.5px',
+                                      fontWeight: checked ? 700 : 500,
+                                      border: checked ? '1px solid #b0882e' : '1px solid #d5bfa0',
+                                      background: checked ? '#c9a24b' : '#ffffff',
+                                      color: checked ? '#2a0a0a' : '#5a3b2c',
+                                      opacity: locked ? 0.8 : 1,
+                                      cursor: locked ? 'default' : 'pointer'
+                                    }}
+                                  >
+                                    {checked ? '✓ ' : ''}{label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
+                              Layout Options
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              <button
+                                type="button"
+                                aria-pressed={printShowMalayalam}
+                                onClick={() => setPrintShowMalayalam(v => !v)}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '999px',
+                                  fontSize: '11.5px',
+                                  fontWeight: printShowMalayalam ? 700 : 500,
+                                  border: printShowMalayalam ? '1px solid #b0882e' : '1px solid #d5bfa0',
+                                  background: printShowMalayalam ? '#c9a24b' : '#ffffff',
+                                  color: printShowMalayalam ? '#2a0a0a' : '#5a3b2c',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {printShowMalayalam ? '✓ ' : ''}Malayalam Labels
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={printCompact}
+                                onClick={() => setPrintCompact(v => !v)}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '999px',
+                                  fontSize: '11.5px',
+                                  fontWeight: printCompact ? 700 : 500,
+                                  border: printCompact ? '1px solid #b0882e' : '1px solid #d5bfa0',
+                                  background: printCompact ? '#c9a24b' : '#ffffff',
+                                  color: printCompact ? '#2a0a0a' : '#5a3b2c',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {printCompact ? '✓ ' : ''}Compact 1-Page Fit
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={printShowSignatures}
+                                onClick={() => setPrintShowSignatures(v => !v)}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '999px',
+                                  fontSize: '11.5px',
+                                  fontWeight: printShowSignatures ? 700 : 500,
+                                  border: printShowSignatures ? '1px solid #b0882e' : '1px solid #d5bfa0',
+                                  background: printShowSignatures ? '#c9a24b' : '#ffffff',
+                                  color: printShowSignatures ? '#2a0a0a' : '#5a3b2c',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {printShowSignatures ? '✓ ' : ''}Signature Lines
+                              </button>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '4px', borderTop: '1px dashed #dfd0b8' }}>
+                            <button
+                              type="button"
+                              className="button gold"
+                              onClick={openPrintableReport}
+                              style={{ minHeight: '36px', padding: '6px 14px', fontSize: '12.5px' }}
+                            >
+                              <Printer size={14} /> Print with These Settings
+                            </button>
+                            <button
+                              type="button"
+                              className="button outline"
+                              onClick={resetPrintCustomization}
+                              style={{ minHeight: '36px', padding: '6px 12px', fontSize: '12px' }}
+                            >
+                              Reset Defaults
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="fin-metrics" style={{ marginTop: '16px' }}>
+                    <div className="fin-metrics" style={{ marginTop: '14px' }}>
                       <article className="fin-metric-card">
-                        <small className="fin-ml">Total Varavu (ആകെ വരവ്)</small>
+                        <small className="fin-ml">Total Varavu <span className="fin-ev-ml">(ആകെ വരവ്)</span></small>
                         <strong style={{ color: '#155724' }}>{money(reportVaravuTotal)}</strong>
                         {(reportCashTotal > 0 || reportGpayTotal > 0) && (
                           <div style={{ fontSize: '11.5px', color: '#4d6b53', marginTop: '4px' }}>
@@ -2612,18 +3194,18 @@ export function FinancePage() {
                         )}
                       </article>
                       <article className="fin-metric-card">
-                        <small className="fin-ml">Total Chelavu (ആകെ ചെലവ്)</small>
+                        <small className="fin-ml">Total Chelavu <span className="fin-ev-ml">(ആകെ ചെലവ്)</span></small>
                         <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
                       </article>
                       <article className="fin-metric-card highlight">
-                        <small className="fin-ml">Net Balance (ബാക്കി തുക)</small>
+                        <small className="fin-ml">Net Balance <span className="fin-ev-ml">(ബാക്കി തുക)</span></small>
                         <strong style={{ color: reportNetBalance >= 0 ? '#155724' : '#721c24' }}>
                           {money(reportNetBalance)}
                         </strong>
                       </article>
                     </div>
 
-                    <p style={{ marginTop: '12px', fontSize: '13px', color: '#5c3d3d' }}>
+                    <p style={{ marginTop: '10px', fontSize: '12.5px', color: '#5c3d3d' }}>
                       {reportPeriodSubtitle} · {reportIncomeRows.length} Varavu · {reportExpenseRows.length} Chelavu
                     </p>
                   </div>
