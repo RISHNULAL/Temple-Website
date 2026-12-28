@@ -71,6 +71,7 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'aaghosha_committee', label: 'Aaghosha Committee', labelMl: 'ആഘോഷ കമ്മിറ്റി' },
   { value: 'temple_expenses', label: 'Temple Expenses', labelMl: 'ക്ഷേത്ര ചെലവുകൾ' },
   { value: 'temple_products', label: 'Temple Products', labelMl: 'ക്ഷേത്ര സാധനങ്ങൾ' },
+  { value: 'temple_purchasing', label: 'Temple Purchasing', labelMl: 'ക്ഷേത്ര സാധനങ്ങൾ വാങ്ങൽ' },
   { value: 'other', label: 'Other Expenses', labelMl: 'മറ്റ് ചെലവ്' }
 ];
 
