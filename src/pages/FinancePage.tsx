@@ -35,6 +35,7 @@ import {
   DEFAULT_EVENT_TYPE,
   EVENT_TYPES,
   getEventMeta,
+  isExpenseOnlyEvent,
   isSingleEventReportType,
   matchesEventReportFilter,
   normalizeEventType,
@@ -68,10 +69,6 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'cleaning', label: 'Cleaning', labelMl: 'ശുചീകരണം' },
   { value: 'festival', label: 'Festival Expense', labelMl: 'ഉത്സവ ചെലവ്' },
   { value: 'maintenance', label: 'Maintenance', labelMl: 'അറ്റകുറ്റപ്പണി' },
-  { value: 'aaghosha_committee', label: 'Aaghosha Committee', labelMl: 'ആഘോഷ കമ്മിറ്റി' },
-  { value: 'temple_expenses', label: 'Temple Expenses', labelMl: 'ക്ഷേത്ര ചെലവുകൾ' },
-  { value: 'temple_products', label: 'Temple Products', labelMl: 'ക്ഷേത്ര സാധനങ്ങൾ' },
-  { value: 'temple_purchasing', label: 'Temple Purchasing', labelMl: 'ക്ഷേത്ര സാധനങ്ങൾ വാങ്ങൽ' },
   { value: 'other', label: 'Other Expenses', labelMl: 'മറ്റ് ചെലവ്' }
 ];
 
@@ -1115,6 +1112,7 @@ export function FinancePage() {
 
   // Report period & event filtering
   const isSingleEvent = isSingleEventReportType(reportType);
+  const isExpenseOnlySelected = isSingleEvent && isExpenseOnlyEvent(reportType);
   const effectiveMonth = reportType === 'annual' ? 0 : reportMonth;
 
   const reportBounds = useMemo(() => {
@@ -1347,11 +1345,16 @@ export function FinancePage() {
 
     let bodySectionsHtml = '';
     if (isSingleEvent) {
-      // Single event/pooja view: clean Varavu + Chelavu tables for the selected event
-      bodySectionsHtml = `
-        ${buildIncomeTable(printableIncomeRows, printableVaravuTotal, false)}
-        ${buildExpenseTable(printableExpenseRows, printableChelavuTotal, false)}
-      `;
+      if (isExpenseOnlySelected) {
+        // Expense-only single event: show Chelavu table ONLY (no empty Varavu section)
+        bodySectionsHtml = `${buildExpenseTable(printableExpenseRows, printableChelavuTotal, false)}`;
+      } else {
+        // Standard single event/pooja view: clean Varavu + Chelavu tables
+        bodySectionsHtml = `
+          ${buildIncomeTable(printableIncomeRows, printableVaravuTotal, false)}
+          ${buildExpenseTable(printableExpenseRows, printableChelavuTotal, false)}
+        `;
+      }
     } else {
       // Total Monthly / Annual view: group event-by-event (only events with >= 1 record)
       const knownOrder = EVENT_TYPES.map(e => e.value as string);
@@ -1369,25 +1372,40 @@ export function FinancePage() {
         bodySectionsHtml = orderedKeys
           .map(eventKey => {
             const meta = getEventMeta(eventKey);
-            const evInc = printableIncomeRows.filter(r => normalizeEventType(r.event_type) === eventKey);
+            const evExpenseOnly = isExpenseOnlyEvent(eventKey);
+            const evInc = evExpenseOnly
+              ? []
+              : printableIncomeRows.filter(r => normalizeEventType(r.event_type) === eventKey);
             const evExp = printableExpenseRows.filter(r => normalizeEventType(r.event_type) === eventKey);
+            if (evInc.length === 0 && evExp.length === 0) return '';
+
             const evIncSum = evInc.reduce((s, e) => s + Number(e.amount), 0);
             const evExpSum = evExp.reduce((s, e) => s + Number(e.amount), 0);
             const evBal = evIncSum - evExpSum;
+
+            const bannerMeta = evExpenseOnly
+              ? `${evExp.length} Chelavu`
+              : `${evInc.length} Varavu · ${evExp.length} Chelavu`;
+
+            const subtotalHtml = evExpenseOnly
+              ? `<div class="event-subtotal">
+                  <span>Total Chelavu${ml('ആകെ ചെലവ്')}: <strong class="neg">${escapeHtml(money(evExpSum))}</strong></span>
+                </div>`
+              : `<div class="event-subtotal">
+                  <span>Varavu${ml('വരവ്')}: <strong class="pos">${escapeHtml(money(evIncSum))}</strong></span>
+                  <span>Chelavu${ml('ചെലവ്')}: <strong class="neg">${escapeHtml(money(evExpSum))}</strong></span>
+                  <span>Balance${ml('ബാക്കി')}: <strong class="${evBal >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(evBal))}</strong></span>
+                </div>`;
 
             return `
               <div class="event-block">
                 <div class="event-banner">
                   <strong>${escapeHtml(meta.label)}${ml(meta.labelMl)}</strong>
-                  <span>${evInc.length} Varavu · ${evExp.length} Chelavu</span>
+                  <span>${bannerMeta}</span>
                 </div>
                 ${evInc.length > 0 ? buildIncomeTable(evInc, evIncSum, true) : ''}
                 ${evExp.length > 0 ? buildExpenseTable(evExp, evExpSum, true) : ''}
-                <div class="event-subtotal">
-                  <span>Varavu${ml('വരവ്')}: <strong class="pos">${escapeHtml(money(evIncSum))}</strong></span>
-                  <span>Chelavu${ml('ചെലവ്')}: <strong class="neg">${escapeHtml(money(evExpSum))}</strong></span>
-                  <span>Balance${ml('ബാക്കി')}: <strong class="${evBal >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(evBal))}</strong></span>
-                </div>
+                ${subtotalHtml}
               </div>`;
           })
           .join('');
@@ -1551,21 +1569,30 @@ export function FinancePage() {
 
     <div class="summary-wrapper">
       <div class="summary-title">${summaryHeading}</div>
-      <div class="summary-strip">
-        <div class="sum-item">
-          <span class="sum-label">Total Varavu${ml('ആകെ വരവ്')}</span>
-          <span class="sum-val pos">${escapeHtml(money(printableVaravuTotal))}</span>
-          ${cashGpayBreakdown ? `<span class="sum-sub">${cashGpayBreakdown}</span>` : ''}
-        </div>
-        <div class="sum-item">
-          <span class="sum-label">Total Chelavu${ml('ആകെ ചെലവ്')}</span>
-          <span class="sum-val neg">${escapeHtml(money(printableChelavuTotal))}</span>
-        </div>
-        <div class="sum-item">
-          <span class="sum-label">Net Balance${ml('ബാക്കി തുക')}</span>
-          <span class="sum-val ${printableNetBalance >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(printableNetBalance))}</span>
-        </div>
-      </div>
+      ${
+        isExpenseOnlySelected
+          ? `<div class="summary-strip" style="grid-template-columns: 1fr;">
+              <div class="sum-item" style="border-right: none;">
+                <span class="sum-label">Total Chelavu${ml('ആകെ ചെലവ്')}</span>
+                <span class="sum-val neg">${escapeHtml(money(printableChelavuTotal))}</span>
+              </div>
+            </div>`
+          : `<div class="summary-strip">
+              <div class="sum-item">
+                <span class="sum-label">Total Varavu${ml('ആകെ വരവ്')}</span>
+                <span class="sum-val pos">${escapeHtml(money(printableVaravuTotal))}</span>
+                ${cashGpayBreakdown ? `<span class="sum-sub">${cashGpayBreakdown}</span>` : ''}
+              </div>
+              <div class="sum-item">
+                <span class="sum-label">Total Chelavu${ml('ആകെ ചെലവ്')}</span>
+                <span class="sum-val neg">${escapeHtml(money(printableChelavuTotal))}</span>
+              </div>
+              <div class="sum-item">
+                <span class="sum-label">Net Balance${ml('ബാക്കി തുക')}</span>
+                <span class="sum-val ${printableNetBalance >= 0 ? 'pos' : 'neg'}">${escapeHtml(money(printableNetBalance))}</span>
+              </div>
+            </div>`
+      }
     </div>
 
     ${
@@ -3200,6 +3227,7 @@ export function FinancePage() {
                             gap: '12px'
                           }}
                         >
+                          {!isExpenseOnlySelected && (
                           <div>
                             <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
                               Varavu Columns <span className="fin-ev-ml">(വരവ്)</span>
@@ -3245,6 +3273,7 @@ export function FinancePage() {
                               })}
                             </div>
                           </div>
+                          )}
 
                           <div>
                             <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
@@ -3293,7 +3322,7 @@ export function FinancePage() {
                             </div>
                           </div>
 
-                          {(reportIncomeRows.length > 0 || reportExpenseRows.length > 0) && (
+                          {((!isExpenseOnlySelected && reportIncomeRows.length > 0) || reportExpenseRows.length > 0) && (
                             <div>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414' }}>
@@ -3310,7 +3339,8 @@ export function FinancePage() {
                                 )}
                               </div>
                               <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'grid', gap: '4px', padding: '6px', background: '#ffffff', border: '1px solid #e2d9c8', borderRadius: '8px', fontSize: '12px' }}>
-                                {reportIncomeRows.map(r => {
+                                {!isExpenseOnlySelected &&
+                                  reportIncomeRows.map(r => {
                                   const included = !excludedPrintIds.includes(r.id);
                                   return (
                                     <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 500, cursor: 'pointer', padding: '2px 4px', opacity: included ? 1 : 0.5 }}>
@@ -3420,30 +3450,42 @@ export function FinancePage() {
                       )}
                     </div>
 
-                    <div className="fin-metrics" style={{ marginTop: '14px' }}>
-                      <article className="fin-metric-card">
-                        <small className="fin-ml">Total Varavu <span className="fin-ev-ml">(ആകെ വരവ്)</span></small>
-                        <strong style={{ color: '#155724' }}>{money(reportVaravuTotal)}</strong>
-                        {(reportCashTotal > 0 || reportGpayTotal > 0) && (
-                          <div style={{ fontSize: '11.5px', color: '#4d6b53', marginTop: '4px' }}>
-                            Cash: {money(reportCashTotal)} · GPay: {money(reportGpayTotal)}
-                          </div>
-                        )}
-                      </article>
-                      <article className="fin-metric-card">
-                        <small className="fin-ml">Total Chelavu <span className="fin-ev-ml">(ആകെ ചെലവ്)</span></small>
-                        <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
-                      </article>
-                      <article className="fin-metric-card highlight">
-                        <small className="fin-ml">Net Balance <span className="fin-ev-ml">(ബാക്കി തുക)</span></small>
-                        <strong style={{ color: reportNetBalance >= 0 ? '#155724' : '#721c24' }}>
-                          {money(reportNetBalance)}
-                        </strong>
-                      </article>
-                    </div>
+                    {isExpenseOnlySelected ? (
+                      <div className="fin-metrics" style={{ marginTop: '14px', gridTemplateColumns: '1fr' }}>
+                        <article className="fin-metric-card highlight">
+                          <small className="fin-ml">Total Chelavu <span className="fin-ev-ml">(ആകെ ചെലവ്)</span></small>
+                          <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
+                        </article>
+                      </div>
+                    ) : (
+                      <div className="fin-metrics" style={{ marginTop: '14px' }}>
+                        <article className="fin-metric-card">
+                          <small className="fin-ml">Total Varavu <span className="fin-ev-ml">(ആകെ വരവ്)</span></small>
+                          <strong style={{ color: '#155724' }}>{money(reportVaravuTotal)}</strong>
+                          {(reportCashTotal > 0 || reportGpayTotal > 0) && (
+                            <div style={{ fontSize: '11.5px', color: '#4d6b53', marginTop: '4px' }}>
+                              Cash: {money(reportCashTotal)} · GPay: {money(reportGpayTotal)}
+                            </div>
+                          )}
+                        </article>
+                        <article className="fin-metric-card">
+                          <small className="fin-ml">Total Chelavu <span className="fin-ev-ml">(ആകെ ചെലവ്)</span></small>
+                          <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
+                        </article>
+                        <article className="fin-metric-card highlight">
+                          <small className="fin-ml">Net Balance <span className="fin-ev-ml">(ബാക്കി തുക)</span></small>
+                          <strong style={{ color: reportNetBalance >= 0 ? '#155724' : '#721c24' }}>
+                            {money(reportNetBalance)}
+                          </strong>
+                        </article>
+                      </div>
+                    )}
 
                     <p style={{ marginTop: '10px', fontSize: '12.5px', color: '#5c3d3d' }}>
-                      {reportPeriodSubtitle} · {reportIncomeRows.length} Varavu · {reportExpenseRows.length} Chelavu
+                      {reportPeriodSubtitle} ·{' '}
+                      {isExpenseOnlySelected
+                        ? `${reportExpenseRows.length} Chelavu`
+                        : `${reportIncomeRows.length} Varavu · ${reportExpenseRows.length} Chelavu`}
                     </p>
                   </div>
                 )}
