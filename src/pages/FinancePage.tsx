@@ -69,6 +69,7 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'cleaning', label: 'Cleaning', labelMl: 'ശുചീകരണം' },
   { value: 'festival', label: 'Festival Expense', labelMl: 'ഉത്സവ ചെലവ്' },
   { value: 'maintenance', label: 'Maintenance', labelMl: 'അറ്റകുറ്റപ്പണി' },
+  { value: 'temple_expenses', label: 'Temple Expenses', labelMl: 'ക്ഷേത്ര ചെലവുകൾ' },
   { value: 'other', label: 'Other Expenses', labelMl: 'മറ്റ് ചെലവ്' }
 ];
 
@@ -615,11 +616,13 @@ export function FinancePage() {
   }, [incomeEntries]);
 
   const expenseNameSuggestions = useMemo(() => {
+    const blocked = new Set(['temple expenses', 'temple expense', 'ക്ഷേത്ര ചെലവുകൾ', 'ക്ഷേത്ര ചെലവ്']);
     const map = new Map<string, string>();
     expenseEntries.forEach(e => {
       const val = (e.title || '').trim();
       if (!val) return;
       const key = val.toLowerCase();
+      if (blocked.has(key)) return;
       if (!map.has(key)) map.set(key, val);
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
