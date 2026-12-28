@@ -36,6 +36,7 @@ import {
   EVENT_TYPES,
   getEventMeta,
   isExpenseOnlyEvent,
+  isIncomeOnlyEvent,
   isSingleEventReportType,
   matchesEventReportFilter,
   normalizeEventType,
@@ -1116,6 +1117,7 @@ export function FinancePage() {
   // Report period & event filtering
   const isSingleEvent = isSingleEventReportType(reportType);
   const isExpenseOnlySelected = isSingleEvent && isExpenseOnlyEvent(reportType);
+  const isIncomeOnlySelected = isSingleEvent && isIncomeOnlyEvent(reportType);
   const effectiveMonth = reportType === 'annual' ? 0 : reportMonth;
 
   const reportBounds = useMemo(() => {
@@ -1351,6 +1353,9 @@ export function FinancePage() {
       if (isExpenseOnlySelected) {
         // Expense-only single event: show Chelavu table ONLY (no empty Varavu section)
         bodySectionsHtml = `${buildExpenseTable(printableExpenseRows, printableChelavuTotal, false)}`;
+      } else if (isIncomeOnlySelected) {
+        // Income-only single event (Temple Varavu): show Varavu table ONLY
+        bodySectionsHtml = `${buildIncomeTable(printableIncomeRows, printableVaravuTotal, false)}`;
       } else {
         // Standard single event/pooja view: clean Varavu + Chelavu tables
         bodySectionsHtml = `
@@ -1376,10 +1381,13 @@ export function FinancePage() {
           .map(eventKey => {
             const meta = getEventMeta(eventKey);
             const evExpenseOnly = isExpenseOnlyEvent(eventKey);
+            const evIncomeOnly = isIncomeOnlyEvent(eventKey);
             const evInc = evExpenseOnly
               ? []
               : printableIncomeRows.filter(r => normalizeEventType(r.event_type) === eventKey);
-            const evExp = printableExpenseRows.filter(r => normalizeEventType(r.event_type) === eventKey);
+            const evExp = evIncomeOnly
+              ? []
+              : printableExpenseRows.filter(r => normalizeEventType(r.event_type) === eventKey);
             if (evInc.length === 0 && evExp.length === 0) return '';
 
             const evIncSum = evInc.reduce((s, e) => s + Number(e.amount), 0);
@@ -1388,11 +1396,17 @@ export function FinancePage() {
 
             const bannerMeta = evExpenseOnly
               ? `${evExp.length} Chelavu`
+              : evIncomeOnly
+              ? `${evInc.length} Varavu`
               : `${evInc.length} Varavu · ${evExp.length} Chelavu`;
 
             const subtotalHtml = evExpenseOnly
               ? `<div class="event-subtotal">
                   <span>Total Chelavu${ml('ആകെ ചെലവ്')}: <strong class="neg">${escapeHtml(money(evExpSum))}</strong></span>
+                </div>`
+              : evIncomeOnly
+              ? `<div class="event-subtotal">
+                  <span>Total Varavu${ml('ആകെ വരവ്')}: <strong class="pos">${escapeHtml(money(evIncSum))}</strong></span>
                 </div>`
               : `<div class="event-subtotal">
                   <span>Varavu${ml('വരവ്')}: <strong class="pos">${escapeHtml(money(evIncSum))}</strong></span>
@@ -1578,6 +1592,14 @@ export function FinancePage() {
               <div class="sum-item" style="border-right: none;">
                 <span class="sum-label">Total Chelavu${ml('ആകെ ചെലവ്')}</span>
                 <span class="sum-val neg">${escapeHtml(money(printableChelavuTotal))}</span>
+              </div>
+            </div>`
+          : isIncomeOnlySelected
+          ? `<div class="summary-strip" style="grid-template-columns: 1fr;">
+              <div class="sum-item" style="border-right: none;">
+                <span class="sum-label">Total Varavu${ml('ആകെ വരവ്')}</span>
+                <span class="sum-val pos">${escapeHtml(money(printableVaravuTotal))}</span>
+                ${cashGpayBreakdown ? `<span class="sum-sub">${cashGpayBreakdown}</span>` : ''}
               </div>
             </div>`
           : `<div class="summary-strip">
@@ -2577,7 +2599,7 @@ export function FinancePage() {
                               if (e.target.value !== 'others') setIncCustomEvent('');
                             }}
                           >
-                            {EVENT_TYPES.map(ev => (
+                            {EVENT_TYPES.filter(ev => ev.value !== 'temple_expenses').map(ev => (
                               <option key={ev.value} value={ev.value}>
                                 {ev.label} ({ev.labelMl})
                               </option>
@@ -2857,7 +2879,7 @@ export function FinancePage() {
                               if (e.target.value !== 'others') setExpCustomEvent('');
                             }}
                           >
-                            {EVENT_TYPES.map(ev => (
+                            {EVENT_TYPES.filter(ev => ev.value !== 'temple_varavu').map(ev => (
                               <option key={ev.value} value={ev.value}>
                                 {ev.label} ({ev.labelMl})
                               </option>
@@ -3278,6 +3300,7 @@ export function FinancePage() {
                           </div>
                           )}
 
+                          {!isIncomeOnlySelected && (
                           <div>
                             <div style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414', marginBottom: '6px' }}>
                               Chelavu Columns <span className="fin-ev-ml">(ചെലവ്)</span>
@@ -3324,8 +3347,9 @@ export function FinancePage() {
                               Smart defaults auto-hide Event on single-event reports and any empty Notes/Mode columns.
                             </div>
                           </div>
+                          )}
 
-                          {((!isExpenseOnlySelected && reportIncomeRows.length > 0) || reportExpenseRows.length > 0) && (
+                          {((!isExpenseOnlySelected && reportIncomeRows.length > 0) || (!isIncomeOnlySelected && reportExpenseRows.length > 0)) && (
                             <div>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#4a1414' }}>
@@ -3355,7 +3379,8 @@ export function FinancePage() {
                                     </label>
                                   );
                                 })}
-                                {reportExpenseRows.map(r => {
+                                {!isIncomeOnlySelected &&
+                                  reportExpenseRows.map(r => {
                                   const included = !excludedPrintIds.includes(r.id);
                                   const displayLabel = (r.title || '').trim() || getExpenseCategoryShort(r.category);
                                   return (
@@ -3460,6 +3485,18 @@ export function FinancePage() {
                           <strong style={{ color: '#721c24' }}>{money(reportChelavuTotal)}</strong>
                         </article>
                       </div>
+                    ) : isIncomeOnlySelected ? (
+                      <div className="fin-metrics" style={{ marginTop: '14px', gridTemplateColumns: '1fr' }}>
+                        <article className="fin-metric-card highlight">
+                          <small className="fin-ml">Total Varavu <span className="fin-ev-ml">(ആകെ വരവ്)</span></small>
+                          <strong style={{ color: '#155724' }}>{money(reportVaravuTotal)}</strong>
+                          {(reportCashTotal > 0 || reportGpayTotal > 0) && (
+                            <div style={{ fontSize: '11.5px', color: '#4d6b53', marginTop: '4px' }}>
+                              Cash: {money(reportCashTotal)} · GPay: {money(reportGpayTotal)}
+                            </div>
+                          )}
+                        </article>
+                      </div>
                     ) : (
                       <div className="fin-metrics" style={{ marginTop: '14px' }}>
                         <article className="fin-metric-card">
@@ -3488,6 +3525,8 @@ export function FinancePage() {
                       {reportPeriodSubtitle} ·{' '}
                       {isExpenseOnlySelected
                         ? `${reportExpenseRows.length} Chelavu`
+                        : isIncomeOnlySelected
+                        ? `${reportIncomeRows.length} Varavu`
                         : `${reportIncomeRows.length} Varavu · ${reportExpenseRows.length} Chelavu`}
                     </p>
                   </div>

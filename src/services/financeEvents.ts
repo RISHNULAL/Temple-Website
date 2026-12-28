@@ -6,6 +6,7 @@ export const EVENT_TYPES = [
   { value: 'chovva_gulikan', label: 'Chovva & Gulikan Pooja', labelMl: 'ചൊവ്വ & ഗുളികൻ പൂജ' },
   { value: 'chooroonu', label: 'Chooroonu', labelMl: 'ചോറൂണ്' },
   { value: 'aaghosha_committee', label: 'Aaghosha Committee', labelMl: 'ആഘോഷ കമ്മിറ്റി' },
+  { value: 'temple_varavu', label: 'Temple Varavu / Kshetra Varavu', labelMl: 'ക്ഷേത്ര വരവ്' },
   { value: 'temple_expenses', label: 'Temple Expenses', labelMl: 'ക്ഷേത്ര ചെലവുകൾ' },
   { value: 'others', label: 'Others', labelMl: 'മറ്റുള്ളവ' }
 ] as const;
@@ -20,6 +21,16 @@ export const EXPENSE_ONLY_EVENTS = new Set<string>([
   'aaghosha_committee',
   'mandalam_40'
 ]);
+
+// Events that track income (Varavu) only — Chelavu tables/totals are hidden on their reports.
+export const INCOME_ONLY_EVENTS = new Set<string>([
+  'temple_varavu'
+]);
+
+export function isIncomeOnlyEvent(value?: string | null): boolean {
+  const normalized = normalizeEventType(value).toLowerCase();
+  return INCOME_ONLY_EVENTS.has(normalized);
+}
 
 const PRESET_KEYS = new Set<string>(EVENT_TYPES.map(e => e.value));
 
