@@ -68,6 +68,9 @@ const EXPENSE_CATEGORIES: { value: string; label: string; labelMl: string }[] = 
   { value: 'cleaning', label: 'Cleaning', labelMl: 'ശുചീകരണം' },
   { value: 'festival', label: 'Festival Expense', labelMl: 'ഉത്സവ ചെലവ്' },
   { value: 'maintenance', label: 'Maintenance', labelMl: 'അറ്റകുറ്റപ്പണി' },
+  { value: 'aaghosha_committee', label: 'Aaghosha Committee', labelMl: 'ആഘോഷ കമ്മിറ്റി' },
+  { value: 'temple_expenses', label: 'Temple Expenses', labelMl: 'ക്ഷേത്ര ചെലവുകൾ' },
+  { value: 'temple_products', label: 'Temple Products', labelMl: 'ക്ഷേത്ര സാധനങ്ങൾ' },
   { value: 'other', label: 'Other Expenses', labelMl: 'മറ്റ് ചെലവ്' }
 ];
 

@@ -5,6 +5,7 @@ export const EVENT_TYPES = [
   { value: 'yazham_pooja', label: 'Yazham Pooja', labelMl: 'യാഴം പൂജ' },
   { value: 'chovva_gulikan', label: 'Chovva & Gulikan Pooja', labelMl: 'ചൊവ്വ & ഗുളികൻ പൂജ' },
   { value: 'chooroonu', label: 'Chooroonu', labelMl: 'ചോറൂണ്' },
+  { value: 'aaghosha_committee', label: 'Aaghosha Committee', labelMl: 'ആഘോഷ കമ്മിറ്റി' },
   { value: 'others', label: 'Others', labelMl: 'മറ്റുള്ളവ' }
 ] as const;
 
